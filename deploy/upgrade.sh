@@ -1,6 +1,7 @@
 #!/bin/bash
 # Update program files on a hub that is already installed.
-# Usage, as root on the hub:  ./deploy/upgrade.sh
+# Usage, as root on the hub:  chmod +x deploy/upgrade.sh && ./deploy/upgrade.sh
+# The release archive does not mark this script executable. /opt/petchatz-hub/upgrade.sh is installed executable.
 # Downloads release 1.0 from GitHub with wget. Leaves settings, the database,
 # certificates, TURN config, the tunnel token, the logo, and idle pictures alone.
 # PETCHATZ_VERSION overrides 1.0. PETCHATZ_ARCHIVE overrides the download URL.

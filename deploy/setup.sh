@@ -1,7 +1,8 @@
 #!/bin/bash
 # Install the on-prem PetChatz hub on a fresh Ubuntu machine.
-# Usage, as root, from the release 1.0 archive:  ./deploy/setup.sh <lan-ip>
+# Usage, as root, from the release 1.0 archive:  chmod +x deploy/setup.sh && ./deploy/setup.sh <lan-ip>
 # Download that archive with wget, then unpack it, as described in docs/install.md.
+# The archive does not mark this script executable.
 # The LAN IP is the address phones and the PetChatz device use to reach this machine.
 # Passwords are generated and printed once. They are not stored in git.
 set -euo pipefail

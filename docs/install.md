@@ -8,8 +8,11 @@ On that machine, download release 1.0 and install it:
 wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.0.tar.gz
 tar -xzf v1.0.tar.gz
 cd petchatzOpenServer-1.0
+chmod +x deploy/setup.sh deploy/upgrade.sh
 sudo ./deploy/setup.sh 192.168.1.20
 ```
+
+The archive does not mark those scripts executable. `chmod +x` is required before `./deploy/setup.sh` will run.
 
 Replace `192.168.1.20` with the hub's LAN address. The script installs `python3-aiohttp`, `coturn`, `openssl`, `sshpass`, and an SSH client, writes `/opt/petchatz-hub/`, creates a 10-year self-signed certificate for that IP, generates an admin password and a TURN password, and starts `coturn` and `petchatz-hub`. `sshpass` is what the Devices page uses to sign in to a camera that still has an empty root password.
 
@@ -36,8 +39,11 @@ Open `https://<hub-ip>/` from another computer on the LAN and accept the certifi
 wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.0.tar.gz
 tar -xzf v1.0.tar.gz
 cd petchatzOpenServer-1.0
+chmod +x deploy/setup.sh deploy/upgrade.sh
 sudo ./deploy/upgrade.sh
 ```
+
+Set the executable bit the same way as a first install. The upgrade script copied into `/opt/petchatz-hub` is already executable.
 
 On a hub that already has the script, this downloads the same release:
 
