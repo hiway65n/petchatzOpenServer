@@ -1,6 +1,7 @@
 #!/bin/bash
 # Install the on-prem PetChatz hub on a fresh Ubuntu machine.
-# Usage, as root:  ./deploy/setup.sh <lan-ip>
+# Usage, as root, from the release 1.0 archive:  ./deploy/setup.sh <lan-ip>
+# Download that archive with wget, then unpack it, as described in docs/install.md.
 # The LAN IP is the address phones and the PetChatz device use to reach this machine.
 # Passwords are generated and printed once. They are not stored in git.
 set -euo pipefail
@@ -23,16 +24,34 @@ fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST=/opt/petchatz-hub
+VERSION="${PETCHATZ_VERSION:-1.0}"
+ARCHIVE="${PETCHATZ_ARCHIVE:-https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v${VERSION}.tar.gz}"
+
+if [[ ! -f "$ROOT/hub/server.py" ]]; then
+  if ! command -v wget >/dev/null 2>&1; then
+    apt-get update -qq
+    apt-get install -y -qq wget
+  fi
+  WORK="$(mktemp -d)"
+  trap 'rm -rf "$WORK"' EXIT
+  wget -O "$WORK/src.tar.gz" "$ARCHIVE"
+  tar -xzf "$WORK/src.tar.gz" -C "$WORK"
+  ROOT="$(echo "$WORK"/petchatzOpenServer-*)"
+  if [[ ! -f "$ROOT/hub/server.py" ]]; then
+    echo "Release ${VERSION} did not include the hub program." >&2
+    exit 1
+  fi
+fi
 
 if [[ -f "$DEST/config.json" ]]; then
   echo "$DEST/config.json already exists. Refusing to rotate passwords." >&2
-  echo "To update program files from GitHub and keep this hub's settings, run deploy/upgrade.sh as root." >&2
+  echo "To update program files from release 1.0 and keep this hub's settings, run /opt/petchatz-hub/upgrade.sh as root." >&2
   exit 1
 fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq python3-aiohttp coturn openssl sshpass openssh-client
+apt-get install -y -qq python3-aiohttp coturn openssl sshpass openssh-client wget
 
 install -d -m 755 "$DEST"
 install -m 644 "$ROOT/hub/server.py" "$ROOT/hub/device.html" \

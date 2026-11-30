@@ -2,9 +2,12 @@
 
 Use a small Ubuntu machine that stays on. The first hub was Ubuntu 24.04 with Python 3.12 and the `python3-aiohttp` apt package (3.9.x). The service listens on port 443, so it runs as root. coturn listens on UDP 3478.
 
-From a checkout of this repo on that machine:
+On that machine, download release 1.0 and install it:
 
 ```bash
+wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.0.tar.gz
+tar -xzf v1.0.tar.gz
+cd petchatzOpenServer-1.0
 sudo ./deploy/setup.sh 192.168.1.20
 ```
 
@@ -27,19 +30,22 @@ Open `https://<hub-ip>/` from another computer on the LAN and accept the certifi
 
 ## Update code on a hub that is already installed
 
-`setup.sh` will not overwrite an existing hub. On the hub, as root:
+`setup.sh` will not overwrite an existing hub. Download release 1.0 again and run its upgrade script:
 
 ```bash
+wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.0.tar.gz
+tar -xzf v1.0.tar.gz
+cd petchatzOpenServer-1.0
 sudo ./deploy/upgrade.sh
 ```
 
-On a hub that already has the script, this is the same command:
+On a hub that already has the script, this downloads the same release:
 
 ```bash
 sudo /opt/petchatz-hub/upgrade.sh
 ```
 
-That downloads the current files from GitHub, copies the program files into `/opt/petchatz-hub`, and restarts `petchatz-hub`. It leaves `config.json`, `hub.db`, the certificates, `turn.conf`, the tunnel token, the logo, and the idle pictures in place. Restarting the hub drops live calls. It does not reboot a camera. If the camera page changed, reload each kiosk. See [device.md](device.md). People who already have a hub page open should refresh.
+That copies the release program files into `/opt/petchatz-hub` and restarts `petchatz-hub`. It leaves `config.json`, `hub.db`, the certificates, `turn.conf`, the tunnel token, the logo, and the idle pictures in place. Restarting the hub drops live calls. It does not reboot a camera. If the camera page changed, reload each kiosk. See [device.md](device.md). People who already have a hub page open should refresh. `PETCHATZ_VERSION` selects another release tag, and `PETCHATZ_ARCHIVE` replaces the download URL.
 
 From a checkout, the same update can still be copied by hand:
 

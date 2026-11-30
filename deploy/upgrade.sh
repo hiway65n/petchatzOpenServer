@@ -1,8 +1,9 @@
 #!/bin/bash
 # Update program files on a hub that is already installed.
 # Usage, as root on the hub:  ./deploy/upgrade.sh
-# Downloads the current main branch from GitHub. Leaves settings, the database,
+# Downloads release 1.0 from GitHub with wget. Leaves settings, the database,
 # certificates, TURN config, the tunnel token, the logo, and idle pictures alone.
+# PETCHATZ_VERSION overrides 1.0. PETCHATZ_ARCHIVE overrides the download URL.
 set -euo pipefail
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -16,15 +17,16 @@ if [[ ! -f "$DEST/config.json" ]]; then
   exit 1
 fi
 
-ARCHIVE="${PETCHATZ_ARCHIVE:-https://github.com/hiway65n/petchatzOpenServer/archive/refs/heads/main.tar.gz}"
+VERSION="${PETCHATZ_VERSION:-1.0}"
+ARCHIVE="${PETCHATZ_ARCHIVE:-https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v${VERSION}.tar.gz}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-python3 - "$ARCHIVE" "$WORK/src.tar.gz" << 'PY'
-import sys, urllib.request
-url, path = sys.argv[1:]
-urllib.request.urlretrieve(url, path)
-PY
+if ! command -v wget >/dev/null 2>&1; then
+  apt-get update -qq
+  apt-get install -y -qq wget
+fi
+wget -O "$WORK/src.tar.gz" "$ARCHIVE"
 
 tar -xzf "$WORK/src.tar.gz" -C "$WORK"
 SRC="$(echo "$WORK"/petchatzOpenServer-*)"
@@ -61,7 +63,7 @@ sleep 2
 systemctl is-active petchatz-hub
 
 echo
-echo "Updated the hub program from GitHub and restarted petchatz-hub."
+echo "Updated the hub program from release ${VERSION} and restarted petchatz-hub."
 echo "Left config.json, hub.db, certificates, turn.conf, the tunnel token, the logo, and idle pictures in place."
 echo "Restarting the hub drops live calls. It does not reboot a camera."
 echo "If the camera page changed, reload each kiosk. See docs/device.md."
