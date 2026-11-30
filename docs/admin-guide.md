@@ -4,7 +4,7 @@ This is the full guide for an admin. On the hub, Help includes this only while a
 
 ## Calls
 
-The caller steps are in [guide.md](guide.md). An admin can call every camera, not only the ones assigned to one person. Mute and Camera off change the admin's own microphone and camera. The pet camera does not flip or turn off.
+The caller steps are in [guide.md](guide.md). An admin can call every camera, not only the ones assigned to one person. Mute and Camera off change the admin's own microphone and camera. Camera off replaces the pet's picture with Call in progress until the camera is turned back on. The pet camera does not flip or turn off.
 
 ## People
 
@@ -18,7 +18,7 @@ Guest account is a short wizard. Choose one camera, the date access ends, and an
 
 ## Devices
 
-Name each camera. Picture size is Custom, 480p, or 720p. Custom is the default and keeps the width and height boxes. 480p is 640 by 480. 720p is 1280 by 720. A saved 480p or 720p stays selected. Any other size stays on Custom. Frame rate, echo cancellation, and noise suppression are on the same card. The line under a camera is its id and the last address it used to reach the hub. 320 by 240 at 12 frames per second is the safe starting point.
+Name each camera. Picture size is Custom, 480p, or 720p. Custom is the default and keeps the width and height boxes. 480p is 640 by 480. 720p is 1280 by 720. A saved 480p or 720p stays selected. Any other size stays on Custom. Frame rate, echo cancellation, and noise suppression are on the same card. The line under a camera is its id, the last address it used to reach the hub, and HD or non-HD once that camera has connected. Keep a non-HD camera at 320 by 240 and 12 frames per second. An HD camera's sensor sizes are 720p and 1080p, so 720p is the size to try and 1080p is too heavy. A non-HD camera has no night-vision or exposure control. An HD camera turns on its own night mode when a call starts. Neither board has an infrared light, and a dark room with no visible light stays dark.
 
 Set up a camera is at the bottom of Devices. Scan the home network lists cameras that still accept the empty root password, and marks one that already points at this hub. Set up one camera, or several at once. You can also type an address. Setup installs the watchdog change, points the camera at the hub, and reloads its screen. A camera that is already set up is left running. A bar shows how far a scan or setup has gone.
 
@@ -43,6 +43,8 @@ This is the record of sign-ins, calls, treats, scent, and changes. Filter by a u
 Name is the title on the pages, on the guest printout, and in email. Leave it blank to keep OpenPetChatz. The top of each page can show that name, a logo picture, or both.
 
 Guest instructions are the text of the printed page and the email. `{name}`, `{logo}`, `{camera}`, `{expires}`, `{address}`, `{username}`, and `{password}` are filled in for each guest. `{logo}` is the saved picture. The text has to keep `{username}` and `{password}`. Restore the starting text puts the original wording back in the box. Save to keep it.
+
+Camera backlight is one choice for every camera. It can stay on, turn off after a call, or stay on through active hours. The wait is in minutes, and the same wait starts when an out-of-service window begins. The light turns on when a call starts and when active hours start. Leave on during active hours skips the after-call wait. 0 turns it off right away. This switches the panel light, not just the picture on the page.
 
 How people open the page is either a web address you publish or a Cloudflare Tunnel. The tunnel carries the page only. Calls still need a relay. Leave this hub's relay on for calls inside the house, and add one cloud relay when callers are away. Keys and the tunnel token are stored on the hub. After one is saved, the page shows only its last four characters.
 

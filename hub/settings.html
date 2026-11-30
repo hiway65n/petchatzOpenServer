@@ -20,7 +20,7 @@
       <span class="who" id="who"></span>
       <form method="post" action="/logout"><button class="ghost" type="submit">Sign out</button></form>
     </nav>
-    <p class="sub">The name, guest instructions, how people open the page, relays, mail, and tasks. <a href="/help#settings">Guide</a></p>
+    <p class="sub">The name, guest instructions, camera backlight, how people open the page, relays, mail, and tasks. <a href="/help#settings">Guide</a></p>
     <form id="brand" class="card">
       <h2>Name and logo</h2>
       <label for="instance-name">Name</label>
@@ -136,6 +136,20 @@
       <button id="mail-test" class="ghost" type="button">Send a test</button>
       <p id="mail-msg"></p>
     </form>
+    <form id="backlight" class="card">
+      <h2>Camera backlight</h2>
+      <label for="backlight-mode">All cameras</label>
+      <select id="backlight-mode">
+        <option value="stay">Leave the backlight on</option>
+        <option value="after">Turn off after a call</option>
+        <option value="hours">Leave on during active hours</option>
+      </select>
+      <label for="backlight-minutes">Minutes before it turns off</label>
+      <input id="backlight-minutes" inputmode="numeric" value="5">
+      <p class="sub">This one choice applies to every camera. Turn off after a call waits this many minutes after a call, and the same wait starts when an out-of-service window begins. The backlight turns on when a call starts and when active hours start. Leave on during active hours skips the after-call wait. 0 turns it off right away. Leave the backlight on does not use the timer. This switches the panel light, not just the picture on the page.</p>
+      <button type="submit">Save backlight</button>
+      <p id="backlight-msg"></p>
+    </form>
     <form id="tasks" class="card">
       <h2>Tasks</h2>
       <p class="sub">Each task runs once a day at the time you choose, using the house time zone from Schedule. Turning one on after today's time has passed waits until tomorrow. Run now does it immediately.</p>
@@ -205,6 +219,9 @@
       document.getElementById("logo-remove").className = body.logo_set ? "ghost" : "ghost hidden";
       document.getElementById("guest-template").value = body.guest_template || "";
       guestTemplateDefault = body.guest_template_default || "";
+      var lightMode = body.backlight_mode === "after" || body.backlight_mode === "hours" ? body.backlight_mode : "stay";
+      document.getElementById("backlight-mode").value = lightMode;
+      document.getElementById("backlight-minutes").value = body.backlight_minutes === 0 ? 0 : (body.backlight_minutes || 5);
       var install = document.getElementById("install-cloudflared");
       install.className = body.cloudflared_installed ? "ghost hidden" : "ghost";
       showAccessMode();
@@ -451,6 +468,29 @@
     document.getElementById("guest-template-reset").onclick = function() {
       document.getElementById("guest-template").value = guestTemplateDefault;
       document.getElementById("brand-msg").textContent = "Starting text restored in the box. Save to keep it.";
+    };
+
+    document.getElementById("backlight").onsubmit = function(event) {
+      event.preventDefault();
+      fetch("/api/settings", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          backlight_mode: document.getElementById("backlight-mode").value,
+          backlight_minutes: document.getElementById("backlight-minutes").value
+        })
+      }).then(function(r) {
+        if (!r.ok) {
+          say("backlight-msg", r, "");
+          return;
+        }
+        r.json().then(function(saved) {
+          showSettings(saved);
+          document.getElementById("backlight-msg").textContent = "Saved. Every camera uses this backlight.";
+        });
+      }).catch(function() {
+        document.getElementById("backlight-msg").textContent = "The backlight was not saved.";
+      });
     };
 
     document.getElementById("logo-upload").onclick = function() {

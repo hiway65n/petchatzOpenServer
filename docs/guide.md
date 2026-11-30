@@ -14,7 +14,7 @@ You cannot change your own password. Ask an admin if you need a new one.
 2. Find the camera. It says Ready for call, Device Offline, or Device outside active hours. A picture can stand in for Ready for call or Device outside active hours when an admin has saved one. Offline stays as words.
 3. Press Call. On a phone the call fills the screen. On a computer, stay on the page. The browser has to start the sound from that press, so use the Call button rather than a control that appears later.
 4. The line under the picture shows how long the call has lasted.
-5. Mute turns off your microphone. Camera off turns off your camera. The pet camera does not flip or turn off.
+5. Mute turns off your microphone. Camera off turns off your camera. The pet screen then shows Call in progress until you turn the camera back on. The pet camera does not flip or turn off.
 6. Camera volume changes how loud the pet camera is on your side.
 7. Treat and Scent appear only when an admin has turned them on for that camera. Treat sends one treat. Scent runs the fan for about 10 seconds. Either button can be missing, or stay off, when the camera is outside its hours or has already been used as many times as allowed that day.
 8. Press Hang up. Closing the tab also ends the call.

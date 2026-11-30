@@ -39,7 +39,7 @@
       <p class="sub">JPEG. 320 by 240 pixels matches the camera panel. The camera's browser window is wider than that panel, so the picture is drawn at 320 by 240. A larger picture is scaled and cropped to fill it. Keep the file under 1 MB. The same two pictures are used on every camera. With no picture saved, the screen shows Ready or Out of service.</p>
     </form>
     <h2>Cameras</h2>
-    <p class="sub">The name is what people see. The line under each camera is its id and the last address it used to reach this hub. Picture size is Custom, 480p, or 720p. Custom is the default and keeps the width and height boxes. 480p is 640 by 480. 720p is 1280 by 720. A saved 480p or 720p stays selected. Any other size stays on Custom. The size and frame rate are used the next time that camera starts a call. 320 by 240 at 12 is the safe starting point on these boards. Removing a camera clears its name, settings, and who can call it. A camera that is still powered on comes back with those defaults. <a href="/help#devices">Guide</a></p>
+    <p class="sub">The name is what people see. The line under each camera is its id, the last address it used to reach this hub, and HD or non-HD once that camera has connected. Picture size is Custom, 480p, or 720p. Custom is the default and keeps the width and height boxes. 480p is 640 by 480. 720p is 1280 by 720. A saved 480p or 720p stays selected. Any other size stays on Custom. The size and frame rate are used the next time that camera starts a call. 320 by 240 at 12 is the safe starting point on these boards. Removing a camera clears its name, settings, and who can call it. A camera that is still powered on comes back with those defaults. <a href="/help#devices">Guide</a></p>
     <div id="cameras"></div>
     <p id="admin-msg"></p>
     <h2>Set up a camera</h2>
@@ -149,8 +149,19 @@
         form.appendChild(checks);
         var idLine = document.createElement("p");
         idLine.className = "sub";
-        idLine.textContent = device.device_id + " · " + (device.last_ip || "address unknown") + (device.online ? " · online" : " · offline");
+        var kind = "";
+        if (device.hw && String(device.hw).toUpperCase() === "HD") kind = "HD";
+        else if (device.hw) kind = "non-HD";
+        idLine.textContent = device.device_id + " · " + (device.last_ip || "address unknown") + (kind ? " · " + kind : "") + (device.online ? " · online" : " · offline");
         form.appendChild(idLine);
+        if (kind) {
+          var hint = document.createElement("p");
+          hint.className = "sub";
+          hint.textContent = kind === "HD"
+            ? "HD sensor sizes are 720p and 1080p. 720p is the size to try. 1080p is too heavy for this board. Night mode runs on its own when a call starts, and there is no infrared light."
+            : "Keep a non-HD camera at 320 by 240 and 12 frames per second. It has no night-vision or exposure control.";
+          form.appendChild(hint);
+        }
         var remove = document.createElement("button");
         remove.type = "button";
         remove.className = "warn";

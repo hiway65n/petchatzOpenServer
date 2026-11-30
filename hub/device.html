@@ -18,6 +18,14 @@
       box-sizing: border-box;
     }
     #closed.show { display: block; }
+    #hold {
+      display: none; position: absolute; left: 0; top: 0;
+      width: 320px; height: 240px; overflow: hidden;
+      box-sizing: border-box; background: #111; color: #fff;
+      text-align: center; font-size: 34px; line-height: 1.25;
+      padding: 48px 18px;
+    }
+    #hold.show { display: flex; align-items: center; justify-content: center; }
     #ready-image, #closed-image {
       display: none; position: absolute; left: 0; top: 0;
       width: 320px; height: 240px; overflow: hidden;
@@ -35,6 +43,7 @@
   <div id="closed-image"></div>
   <div id="status">Starting</div>
   <div id="closed">Out of service</div>
+  <div id="hold">Call in progress</div>
   <script>
     var params = new URLSearchParams(location.search);
     var deviceId = params.get("device_id") || "";
@@ -49,8 +58,14 @@
     var statsTimer = null;
     var capture = {width: 320, height: 240, frameRate: 12, echoCancellation: true, noiseSuppression: true};
     var inService = true;
+    var sawService = false;
+    var backlight = {mode: "stay", minutes: 5};
+    var backlightTimer = null;
+    var backlightOn = true;
     var readyImage = false;
     var closedImage = false;
+    var callerVideo = true;
+    var callConnected = false;
 
     function applyScreen(screen) {
       screen = screen || {};
@@ -76,6 +91,81 @@
         if (inService) setStatus(readyImage ? "" : "Ready");
         else setStatus(closedImage ? "" : "Out of service");
       }
+    }
+
+    function sendBacklight(on) {
+      backlightOn = !!on;
+      if (!localWs || localWs.readyState !== 1) return;
+      localWs.send(backlightOn ? "/hw/display?on" : "/hw/display?off");
+      log(backlightOn ? "backlight on" : "backlight off");
+    }
+
+    function cancelBacklight() {
+      if (backlightTimer) clearTimeout(backlightTimer);
+      backlightTimer = null;
+    }
+
+    function wakeBacklight() {
+      cancelBacklight();
+      sendBacklight(true);
+    }
+
+    function scheduleBacklightOff() {
+      cancelBacklight();
+      if (backlight.mode === "stay" || callId) return;
+      var ms = backlight.minutes * 60 * 1000;
+      if (ms <= 0) {
+        sendBacklight(false);
+        return;
+      }
+      backlightTimer = setTimeout(function() {
+        backlightTimer = null;
+        if (callId) return;
+        if (backlight.mode === "hours" && inService) return;
+        sendBacklight(false);
+      }, ms);
+    }
+
+    function storeBacklight(data) {
+      data = data || {};
+      if (data.mode === "stay" || data.mode === "after" || data.mode === "hours") backlight.mode = data.mode;
+      var minutes = parseInt(data.minutes, 10);
+      if (minutes >= 0 && minutes <= 240) backlight.minutes = minutes;
+      log("backlight " + backlight.mode + " " + backlight.minutes);
+    }
+
+    function applyBacklight(data) {
+      storeBacklight(data);
+      if (backlight.mode === "stay" || callId || (backlight.mode === "hours" && inService)) wakeBacklight();
+      else if (!inService) scheduleBacklightOff();
+      else if (backlight.mode === "after") return;
+    }
+
+    function noteService(open) {
+      var next = open !== false;
+      var changed = !sawService || inService !== next;
+      sawService = true;
+      inService = next;
+      showService();
+      if (!changed) return;
+      if (backlight.mode === "stay" || next) wakeBacklight();
+      else if (!callId) scheduleBacklightOff();
+    }
+
+    function onCallStart() {
+      wakeBacklight();
+    }
+
+    function onCallEnd() {
+      if (backlight.mode === "after") {
+        scheduleBacklightOff();
+        return;
+      }
+      if (backlight.mode === "hours" && !inService) {
+        scheduleBacklightOff();
+        return;
+      }
+      wakeBacklight();
     }
 
     function applyFlag(value, current) {
@@ -139,6 +229,13 @@
       send({type: "log", message: String(message)});
     }
 
+    function showHold() {
+      var cover = callId && !callerVideo;
+      document.getElementById("hold").className = cover ? "show" : "";
+      if (cover) setStatus("");
+      else if (callId) setStatus(callConnected ? "Connected" : "Connecting");
+    }
+
     function stopMedia() {
       if (pc) {
         pc.close();
@@ -151,6 +248,9 @@
       remoteEl.srcObject = null;
       pendingIce = [];
       callId = null;
+      callerVideo = true;
+      callConnected = false;
+      document.getElementById("hold").className = "";
       if (statsTimer) {
         clearInterval(statsTimer);
         statsTimer = null;
@@ -215,7 +315,8 @@
         pc.oniceconnectionstatechange = function() {
           send({type: "state", call_id: callId, state: pc.iceConnectionState});
           if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
-            setStatus("Connected");
+            callConnected = true;
+            if (callerVideo) setStatus("Connected");
           }
         };
         return pc.createOffer();
@@ -268,15 +369,17 @@
         iceServers = data.iceServers;
         log("ice servers " + iceServers.length);
         applyCapture(data.capture);
-        inService = data.open !== false;
+        storeBacklight(data.backlight);
+        noteService(data.open !== false);
         log(inService ? "service open" : "service closed");
         applyScreen(data.screen);
       } else if (data.type === "screen") {
         applyScreen(data);
+      } else if (data.type === "backlight") {
+        applyBacklight(data);
       } else if (data.type === "service") {
-        inService = data.open !== false;
+        noteService(data.open !== false);
         log(inService ? "service open" : "service closed");
-        showService();
       } else if (data.type === "capture") {
         applyCapture(data);
       } else if (data.type === "ring") {
@@ -287,6 +390,7 @@
         callId = data.call_id;
         setStatus("Connecting");
         showService();
+        onCallStart();
         openCall();
       } else if (data.type === "answer" && pc && data.call_id === callId) {
         pc.setRemoteDescription({type: "answer", sdp: data.sdp}).then(function() {
@@ -305,9 +409,13 @@
           return;
         }
         pc.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(function(err) { log(err); });
+      } else if (data.type === "camera" && data.call_id === callId) {
+        callerVideo = data.enabled !== false;
+        showHold();
       } else if (data.type === "hangup" && data.call_id === callId) {
         stopMedia();
         showService();
+        onCallEnd();
       } else if (data.type === "treat") {
         if (localWs && localWs.readyState === 1) {
           localWs.send("/dispense/treat");
@@ -353,6 +461,7 @@
       localWs.onopen = function() {
         log("local watchdog on");
         localWs.send("/ping");
+        sendBacklight(backlightOn);
         if (localPing) clearInterval(localPing);
         localPing = setInterval(function() {
           if (localWs && localWs.readyState === 1) localWs.send("/ping");

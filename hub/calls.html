@@ -103,6 +103,7 @@
       paintIconButton(cam, "cam", camOff ? "Camera is off" : "Camera off");
       mic.classList.toggle("is-off", micMuted);
       cam.classList.toggle("is-off", camOff);
+      if (callId) send({type: "camera", call_id: callId, enabled: !camOff});
     }
 
     function startCallTimer() {

@@ -186,6 +186,12 @@ def connect_db():
             db.execute("ALTER TABLE devices ADD COLUMN scent_daily_max INTEGER NOT NULL DEFAULT 12")
         if "last_ip" not in columns:
             db.execute("ALTER TABLE devices ADD COLUMN last_ip TEXT NOT NULL DEFAULT ''")
+        if "hw" not in columns:
+            db.execute("ALTER TABLE devices ADD COLUMN hw TEXT NOT NULL DEFAULT ''")
+        if "backlight_mode" not in columns:
+            db.execute("ALTER TABLE devices ADD COLUMN backlight_mode TEXT NOT NULL DEFAULT 'stay'")
+        if "backlight_minutes" not in columns:
+            db.execute("ALTER TABLE devices ADD COLUMN backlight_minutes INTEGER NOT NULL DEFAULT 5")
         user_columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
         if "enabled" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
@@ -564,7 +570,7 @@ def request_audience(request):
 def device_profile(device_id):
     with db_lock:
         row = db.execute(
-            "SELECT nickname, width, height, frame_rate, echo_cancel, noise_suppression, treats_enabled, scent_enabled, treat_daily_max, scent_daily_max, last_ip FROM devices WHERE device_id = ?",
+            "SELECT nickname, width, height, frame_rate, echo_cancel, noise_suppression, treats_enabled, scent_enabled, treat_daily_max, scent_daily_max, last_ip, hw FROM devices WHERE device_id = ?",
             (device_id,),
         ).fetchone()
     if row is None:
@@ -580,6 +586,7 @@ def device_profile(device_id):
             "treat_daily_max": 12,
             "scent_daily_max": 12,
             "last_ip": "",
+            "hw": "",
         }
     return {
         "nickname": row["nickname"] or "",
@@ -593,6 +600,7 @@ def device_profile(device_id):
         "treat_daily_max": int(row["treat_daily_max"]),
         "scent_daily_max": int(row["scent_daily_max"]),
         "last_ip": row["last_ip"] or "",
+        "hw": row["hw"] or "",
     }
 
 
@@ -603,6 +611,16 @@ def note_device_ip(device_id, ip):
     remember_device(device_id)
     with db_lock:
         db.execute("UPDATE devices SET last_ip = ? WHERE device_id = ?", (ip, device_id))
+        db.commit()
+
+
+def note_device_hw(device_id, hw):
+    text = (hw or "").strip()
+    if not device_id or not text or len(text) > 20 or any(ord(ch) < 32 for ch in text):
+        return
+    remember_device(device_id)
+    with db_lock:
+        db.execute("UPDATE devices SET hw = ? WHERE device_id = ?", (text, device_id))
         db.commit()
 
 
@@ -1131,7 +1149,7 @@ def device_record(device_id, info=None):
         "scent_blocked": access["scent_blocked"],
         "online": info.get("ws") is not None,
         "version": info.get("version") or "",
-        "hw": info.get("hw") or "",
+        "hw": info.get("hw") or profile["hw"] or "",
         "in_call": bool(info.get("call_id")),
         "last_ip": profile["last_ip"],
     }
@@ -1147,6 +1165,49 @@ def capture_payload(device_id):
         "echoCancellation": profile["echo_cancel"],
         "noiseSuppression": profile["noise_suppression"],
     }
+
+
+def hub_backlight():
+    cfg = load_config()
+    mode = cfg.get("backlight_mode") or "stay"
+    if mode not in ("stay", "after", "hours"):
+        mode = "stay"
+    try:
+        minutes = int(cfg.get("backlight_minutes") if cfg.get("backlight_minutes") is not None else 5)
+    except (TypeError, ValueError):
+        minutes = 5
+    if minutes < 0:
+        minutes = 0
+    if minutes > 240:
+        minutes = 240
+    return mode, minutes
+
+
+def backlight_payload():
+    mode, minutes = hub_backlight()
+    return {"type": "backlight", "mode": mode, "minutes": minutes}
+
+
+async def push_backlight():
+    payload = backlight_payload()
+    for info in list(devices.values()):
+        ws = info.get("ws")
+        if ws is None or ws.closed:
+            continue
+        await send_json(ws, payload)
+
+
+def clean_backlight(body):
+    mode = (body.get("backlight_mode") or "stay").strip()
+    if mode not in ("stay", "after", "hours"):
+        raise ValueError("choose a backlight choice")
+    try:
+        minutes = int(body.get("backlight_minutes"))
+    except (TypeError, ValueError):
+        raise ValueError("backlight minutes must be a whole number")
+    if minutes < 0 or minutes > 240:
+        raise ValueError("use 0 through 240 minutes")
+    return mode, minutes
 
 
 def clean_capture(body):
@@ -2367,6 +2428,8 @@ def settings_view(cfg):
         "logo_set": read_logo() is not None,
         "guest_template": guest_template_text(cfg),
         "guest_template_default": DEFAULT_GUEST_TEMPLATE,
+        "backlight_mode": hub_backlight()[0],
+        "backlight_minutes": hub_backlight()[1],
     }
 
 
@@ -2466,6 +2529,14 @@ async def api_settings_save(request):
         )
     )
     touch_brand = any(key in body for key in ("instance_name", "guest_template", "logo_show"))
+    touch_backlight = "backlight_mode" in body or "backlight_minutes" in body
+    if touch_backlight:
+        try:
+            mode_light, minutes_light = clean_backlight(body)
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text=str(exc))
+        cfg["backlight_mode"] = mode_light
+        cfg["backlight_minutes"] = minutes_light
     if touch_mail:
         try:
             smtp_host = clean_public_host(body.get("smtp_host")) if "smtp_host" in body else (cfg.get("smtp_host") or "")
@@ -2539,7 +2610,9 @@ async def api_settings_save(request):
         except (OSError, subprocess.TimeoutExpired):
             log.exception("tunnel update failed")
             note = "The settings were saved, but the tunnel could not be changed."
-    if touch_brand and not touch_access and not touch_mail:
+    if touch_backlight and not touch_access and not touch_mail and not touch_brand:
+        detail = "backlight %s, %s min" % (cfg.get("backlight_mode") or "stay", cfg.get("backlight_minutes"))
+    elif touch_brand and not touch_access and not touch_mail:
         detail = "name %s" % instance_name(cfg)
         if "guest_template" in body:
             detail += ", guest instructions"
@@ -2559,6 +2632,8 @@ async def api_settings_save(request):
             detail += ", name %s" % instance_name(cfg)
     log.info("settings %s", detail)
     record_audit(user["username"], user["role"], "Saved settings", detail=detail)
+    if touch_backlight:
+        await push_backlight()
     view = settings_view(cfg)
     view["ok"] = True
     view["notice"] = note
@@ -3565,6 +3640,7 @@ async def device_loop(ws, peer):
             log.info("device online %s version %s", device_id, data.get("version"))
             remember_device(device_id)
             note_device_ip(device_id, peer)
+            note_device_hw(device_id, data.get("hw") or "")
             await send_json(
                 ws,
                 {
@@ -3573,6 +3649,10 @@ async def device_loop(ws, peer):
                     "capture": capture_payload(device_id),
                     "open": bool(camera_access(device_id)["open"]),
                     "screen": screen_state(),
+                    "backlight": {
+                        "mode": hub_backlight()[0],
+                        "minutes": hub_backlight()[1],
+                    },
                 },
             )
             await push_devices()
@@ -3676,6 +3756,19 @@ async def user_loop(ws, user):
             call = calls.get(data.get("call_id"))
             if call and call["user_id"] == user["id"]:
                 await end_call(data.get("call_id"), "user hung up")
+        elif kind == "camera":
+            call = calls.get(data.get("call_id"))
+            if call and call["user_id"] == user["id"]:
+                info = devices.get(call["device_id"])
+                if info:
+                    await send_json(
+                        info.get("ws"),
+                        {
+                            "type": "camera",
+                            "call_id": data.get("call_id"),
+                            "enabled": data.get("enabled") is not False,
+                        },
+                    )
 
 
 async def start_call(ws, user, data):

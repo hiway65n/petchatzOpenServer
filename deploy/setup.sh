@@ -26,7 +26,7 @@ DEST=/opt/petchatz-hub
 
 if [[ -f "$DEST/config.json" ]]; then
   echo "$DEST/config.json already exists. Refusing to rotate passwords." >&2
-  echo "To update code only, copy hub/server.py hub/*.html over $DEST and restart petchatz-hub." >&2
+  echo "To update program files from GitHub and keep this hub's settings, run deploy/upgrade.sh as root." >&2
   exit 1
 fi
 
@@ -39,6 +39,7 @@ install -m 644 "$ROOT/hub/server.py" "$ROOT/hub/device.html" \
   "$ROOT/hub/login.html" "$ROOT/hub/calls.html" "$ROOT/hub/users.html" \
   "$ROOT/hub/devices.html" "$ROOT/hub/settings.html" "$ROOT/hub/schedule.html" "$ROOT/hub/audit.html" "$ROOT/hub/help.html" "$ROOT/hub/app.css" "$ROOT/hub/common.js" "$DEST/"
 install -m 644 "$ROOT/hub/petchatz-hub.service" /etc/systemd/system/petchatz-hub.service
+install -m 755 "$ROOT/deploy/upgrade.sh" "$DEST/upgrade.sh"
 
 TURN_PASS="$(openssl rand -hex 16)"
 ADMIN_USER="${ADMIN_USER:-petchatz}"

@@ -17,6 +17,10 @@ This is a working on-premises hub. Calls work on the LAN, and from outside the h
 - An admin can filter hub actions by username and by camera name or id.
 - Accounts can be turned off or given an end time. An open Calls page for that account is closed.
 - An admin can send the watchdog change and the hub address to one camera, or scan the home network and set up the cameras it finds. Picture size is Custom, 480p, or 720p. Custom is the default. A saved 480p or 720p stays selected.
+- Settings has one backlight choice for every camera. It can stay on, turn off after a call, or stay on during active hours. A minute timer covers the after-call wait and the start of an out-of-service window. The light turns on when a call starts and when active hours start.
+- Devices shows HD or non-HD after a camera connects. A non-HD camera stays at 320 by 240. An HD camera's sensor sizes are 720p and 1080p.
+- Camera off covers the pet screen with Call in progress until that camera is turned back on.
+- A non-HD camera has no night-vision control and no infrared light. An HD camera applies its sensor night mode when a call starts. There is no switch and no infrared light, so a dark room stays dark.
 - Treats can be turned on for one camera. They stay off until then.
 - Scent can be turned on for one camera. It stays off until then. One press runs the fan for about 10 seconds.
 - An admin can schedule when each camera can be used, including weekly and one-day windows, and a block inside an open window.

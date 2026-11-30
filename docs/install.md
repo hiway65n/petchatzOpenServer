@@ -27,15 +27,26 @@ Open `https://<hub-ip>/` from another computer on the LAN and accept the certifi
 
 ## Update code on a hub that is already installed
 
-`setup.sh` will not overwrite an existing hub. Copy the changed files and restart only the hub service:
+`setup.sh` will not overwrite an existing hub. On the hub, as root:
 
 ```bash
-sudo apt-get install -y sshpass
+sudo ./deploy/upgrade.sh
+```
+
+On a hub that already has the script, this is the same command:
+
+```bash
+sudo /opt/petchatz-hub/upgrade.sh
+```
+
+That downloads the current files from GitHub, copies the program files into `/opt/petchatz-hub`, and restarts `petchatz-hub`. It leaves `config.json`, `hub.db`, the certificates, `turn.conf`, the tunnel token, the logo, and the idle pictures in place. Restarting the hub drops live calls. It does not reboot a camera. If the camera page changed, reload each kiosk. See [device.md](device.md). People who already have a hub page open should refresh.
+
+From a checkout, the same update can still be copied by hand:
+
+```bash
 sudo cp hub/server.py hub/device.html hub/login.html hub/calls.html hub/users.html hub/devices.html hub/settings.html hub/schedule.html hub/audit.html hub/help.html hub/app.css hub/common.js /opt/petchatz-hub/
 sudo systemctl restart petchatz-hub
 ```
-
-Restarting the hub drops live calls. It does not reboot the device. If `device.html` changed, also reload the kiosk page with [docs/device.md](device.md). People who already have the call page open should refresh. The pages are sent with `Cache-Control: no-store`, but an open tab keeps the old script until reload.
 
 ## Files the installer creates and git ignores
 
