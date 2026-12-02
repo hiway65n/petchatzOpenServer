@@ -132,3 +132,6 @@ body.is-admin .nav a.admin-only { display: inline-flex; }
   body.in-call #call-who, body.in-call #call-state, body.in-call #call-timer, body.in-call .volume { color: white; margin: 0 0 8px; }
   body.in-call .volume { justify-content: center; }
 }
+
+#list label { display: block; margin: 6px 0; }
+.diag-report { white-space: pre-wrap; font-family: Consolas, monospace; font-size: 13px; overflow: auto; }

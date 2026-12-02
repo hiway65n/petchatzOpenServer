@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diagnostics · {{name}}</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main>
+    <h1 class="logo">{{logo}}</h1>
+    <nav class="nav">
+      <a href="/calls">Calls</a>
+      <a href="/users">People</a>
+      <a href="/devices">Devices</a>
+      <a href="/schedule">Schedule</a>
+      <a href="/audit">Activity</a>
+      <a class="here" href="/diag">Diagnostics</a>
+      <a href="/settings">Settings</a>
+      <a href="/help">Help</a>
+      <span class="who" id="who"></span>
+      <form method="post" action="/logout"><button class="ghost" type="submit">Sign out</button></form>
+    </nav>
+    <p class="sub">Choose one camera or all of them. Collect reads the hub's record, pings the camera, and signs in to read uptime, wireless, the panel light, and the recent service log. Reboot restarts that camera. It does not restart the hub. <a href="/help#diagnostics">Guide</a></p>
+    <form id="pick" class="card">
+      <label><input id="all" type="checkbox"> All cameras</label>
+      <div id="list"></div>
+      <div class="row">
+        <button type="submit">Collect diagnostics</button>
+        <button id="reboot" class="warn" type="button">Reboot selected cameras</button>
+      </div>
+      <p id="diag-msg"></p>
+    </form>
+    <div id="reports"></div>
+  </main>
+  <script src="/common.js"></script>
+  <script>
+    var cameras = [];
+
+    function selectedIds() {
+      if (document.getElementById("all").checked) return [];
+      var ids = [];
+      var boxes = document.querySelectorAll("#list input[type=checkbox]:checked");
+      for (var i = 0; i < boxes.length; i++) ids.push(boxes[i].value);
+      return ids;
+    }
+
+    function payload() {
+      var all = document.getElementById("all").checked;
+      return {all: all, device_ids: all ? [] : selectedIds()};
+    }
+
+    function renderList() {
+      var list = document.getElementById("list");
+      list.innerHTML = "";
+      cameras.forEach(function(camera) {
+        var label = document.createElement("label");
+        var box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = camera.device_id;
+        label.appendChild(box);
+        label.appendChild(document.createTextNode(" " + (camera.nickname || camera.device_id) + (camera.online ? " · online" : " · offline")));
+        list.appendChild(label);
+      });
+    }
+
+    function showReports(reports) {
+      var box = document.getElementById("reports");
+      box.innerHTML = "";
+      (reports || []).forEach(function(report) {
+        var card = document.createElement("section");
+        card.className = "card";
+        var title = document.createElement("h2");
+        title.textContent = report.nickname || report.device_id;
+        card.appendChild(title);
+        if (report.error) {
+          var err = document.createElement("p");
+          err.className = "error";
+          err.textContent = report.error;
+          card.appendChild(err);
+        }
+        var pre = document.createElement("pre");
+        pre.className = "diag-report";
+        var text = report.hub || "";
+        if (report.ping) text += "\n\n## ping\n" + report.ping;
+        if (report.remote) text += "\n\n" + report.remote;
+        pre.textContent = text;
+        card.appendChild(pre);
+        var rebootOne = document.createElement("button");
+        rebootOne.className = "warn";
+        rebootOne.type = "button";
+        rebootOne.textContent = "Reboot this camera";
+        rebootOne.onclick = function() {
+          sendReboot({all: false, device_ids: [report.device_id]}, 1);
+        };
+        card.appendChild(rebootOne);
+        box.appendChild(card);
+      });
+    }
+
+    document.getElementById("all").onchange = function() {
+      var off = document.getElementById("all").checked;
+      var boxes = document.querySelectorAll("#list input");
+      for (var i = 0; i < boxes.length; i++) boxes[i].disabled = off;
+    };
+
+    document.getElementById("pick").onsubmit = function(event) {
+      event.preventDefault();
+      var body = payload();
+      if (!body.all && !body.device_ids.length) {
+        document.getElementById("diag-msg").textContent = "Choose a camera.";
+        return;
+      }
+      document.getElementById("diag-msg").textContent = "Reading the cameras. This can take a minute.";
+      fetch("/api/diag", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body)
+      }).then(function(r) {
+        if (!r.ok) return r.text().then(function(text) { throw new Error(text || "That was not read."); });
+        return r.json();
+      }).then(function(data) {
+        document.getElementById("diag-msg").textContent = "Collected " + (data.reports || []).length + ".";
+        showReports(data.reports);
+      }).catch(function(err) {
+        document.getElementById("diag-msg").textContent = err.message || "That was not read.";
+      });
+    };
+
+    function sendReboot(body, count) {
+      if (!window.confirm("Reboot " + count + " camera" + (count === 1 ? "" : "s") + "? A call on that camera will drop.")) return;
+      document.getElementById("diag-msg").textContent = "Sending the reboot.";
+      fetch("/api/diag/reboot", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body)
+      }).then(function(r) {
+        if (!r.ok) return r.text().then(function(text) { throw new Error(text || "The reboot was not sent."); });
+        return r.json();
+      }).then(function(data) {
+        var failed = (data.results || []).filter(function(item) { return !item.ok; });
+        if (!failed.length) {
+          document.getElementById("diag-msg").textContent = "Reboot sent. The cameras will be offline until they start again.";
+          return;
+        }
+        document.getElementById("diag-msg").textContent = failed.map(function(item) {
+          return (item.nickname || item.device_id) + ": " + (item.error || "did not reboot");
+        }).join(" ");
+      }).catch(function(err) {
+        document.getElementById("diag-msg").textContent = err.message || "The reboot was not sent.";
+      });
+    }
+
+    document.getElementById("reboot").onclick = function() {
+      var body = payload();
+      var count = body.all ? cameras.length : body.device_ids.length;
+      if (!count) {
+        document.getElementById("diag-msg").textContent = "Choose a camera.";
+        return;
+      }
+      sendReboot(body, count);
+    };
+
+    requireSession(true).then(function(user) {
+      if (!user) return;
+      fetch("/api/devices").then(function(r) { return r.json(); }).then(function(body) {
+        cameras = body.devices || [];
+        renderList();
+      });
+    });
+  </script>
+</body>
+</html>

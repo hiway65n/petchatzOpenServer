@@ -2,12 +2,12 @@
 
 Use a small Ubuntu machine that stays on. The first hub was Ubuntu 24.04 with Python 3.12 and the `python3-aiohttp` apt package (3.9.x). The service listens on port 443, so it runs as root. coturn listens on UDP 3478.
 
-On that machine, download release 1.0 and install it:
+On that machine, download release 1.1 and install it:
 
 ```bash
-wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.0.tar.gz
-tar -xzf v1.0.tar.gz
-cd petchatzOpenServer-1.0
+wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.1.tar.gz
+tar -xzf v1.1.tar.gz
+cd petchatzOpenServer-1.1
 chmod +x deploy/setup.sh deploy/upgrade.sh
 sudo ./deploy/setup.sh 192.168.1.20
 ```
@@ -33,12 +33,12 @@ Open `https://<hub-ip>/` from another computer on the LAN and accept the certifi
 
 ## Update code on a hub that is already installed
 
-`setup.sh` will not overwrite an existing hub. Download release 1.0 again and run its upgrade script:
+`setup.sh` will not overwrite an existing hub. Download release 1.1 again and run its upgrade script:
 
 ```bash
-wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.0.tar.gz
-tar -xzf v1.0.tar.gz
-cd petchatzOpenServer-1.0
+wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.1.tar.gz
+tar -xzf v1.1.tar.gz
+cd petchatzOpenServer-1.1
 chmod +x deploy/setup.sh deploy/upgrade.sh
 sudo ./deploy/upgrade.sh
 ```
@@ -56,7 +56,7 @@ That copies the release program files into `/opt/petchatz-hub` and restarts `pet
 From a checkout, the same update can still be copied by hand:
 
 ```bash
-sudo cp hub/server.py hub/device.html hub/login.html hub/calls.html hub/users.html hub/devices.html hub/settings.html hub/schedule.html hub/audit.html hub/help.html hub/app.css hub/common.js /opt/petchatz-hub/
+sudo cp hub/server.py hub/device.html hub/login.html hub/calls.html hub/users.html hub/devices.html hub/settings.html hub/schedule.html hub/audit.html hub/diag.html hub/help.html hub/app.css hub/common.js /opt/petchatz-hub/
 sudo systemctl restart petchatz-hub
 ```
 

@@ -33,6 +33,7 @@ The design of the call path is in [docs/architecture.md](docs/architecture.md). 
 | `hub/users.html` | Accounts, guest sign-in, access, expiration, and deleting an account |
 | `hub/devices.html` | Camera settings, picture size, last address, removal, treats, scent, idle pictures, and home-network setup |
 | `hub/settings.html` | Page name, logo, guest instructions, public name, Cloudflare Tunnel, call relays, mail, and scheduled tasks |
+| `hub/diag.html` | Admin diagnostics for one camera or every camera, including reboot |
 | `hub/schedule.html` | Operating hours and daily treat and scent limits |
 | `hub/audit.html` | Admin activity log, with username and camera filters |
 | `hub/help.html` | Caller guide, plus the admin guide when an admin is signed in |
@@ -40,7 +41,7 @@ The design of the call path is in [docs/architecture.md](docs/architecture.md). 
 | `hub/petchatz-hub.service` | systemd unit |
 | `hub/config.example.json` | Shape of the config file created at install |
 | `deploy/setup.sh` | First-time install on Ubuntu |
-| `deploy/upgrade.sh` | Download release 1.0 onto an existing hub and keep its settings |
+| `deploy/upgrade.sh` | Download release 1.1 onto an existing hub and keep its settings |
 | `deploy/enable-offlan.sh` | Set the external name and TURN's public address |
 | `deploy/petchatz-ws-no-reboot.conf` | Device drop-in so a missed watchdog restarts the service instead of the board |
 | `tools/reload_kiosk.py` | Reload the device page without restarting its services |

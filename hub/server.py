@@ -39,6 +39,10 @@ db = None
 
 # device_id -> {ws, version, hw, call_id}
 devices = {}
+# device_id -> unix time the last call ended. Survives a camera reconnect.
+call_ended_at = {}
+# device_id -> recent lines the camera page sent to the hub
+device_logs = {}
 # device_id -> last treat request time
 treat_sent_at = {}
 # device_id -> last scent request time
@@ -46,7 +50,9 @@ scent_sent_at = {}
 SCENT_SECONDS = 10
 TASK_DELETE_GUESTS = "delete-expired-guests"
 GUEST_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+HUB_VERSION = "1.1"
 DEFAULT_INSTANCE_NAME = "OpenPetChatz"
+_release_cache = {"at": 0, "version": "", "error": ""}
 LOGO_PATH = os.path.join(BASE, "logo.img")
 DEFAULT_GUEST_TEMPLATE = """You can call one camera: {camera}
 This account stops at {expires}.
@@ -1170,7 +1176,9 @@ def capture_payload(device_id):
 def hub_backlight():
     cfg = load_config()
     mode = cfg.get("backlight_mode") or "stay"
-    if mode not in ("stay", "after", "hours"):
+    if mode in ("after", "hours"):
+        mode = "start"
+    if mode not in ("stay", "start", "call"):
         mode = "stay"
     try:
         minutes = int(cfg.get("backlight_minutes") if cfg.get("backlight_minutes") is not None else 5)
@@ -1183,23 +1191,57 @@ def hub_backlight():
     return mode, minutes
 
 
-def backlight_payload():
+def backlight_deadline(device_id):
+    """Unix time the panel should go dark, or None while it should stay on.
+
+    stay is handled by the caller. call is dark whenever a call is not in
+    progress.     start stays lit for the saved minutes after this camera's active window
+    opened. A camera that connects later is given only the time still left.
+    It is dark when that window's wait has already passed, when the camera
+    is outside its own window, or when it has no schedule. A call in progress
+    is handled by the caller.
+    """
     mode, minutes = hub_backlight()
-    return {"type": "backlight", "mode": mode, "minutes": minutes}
+    if mode == "stay":
+        return None
+    now = time.time()
+    if mode == "call":
+        return now
+    rules = load_hour_rules(device_id)
+    moment = hub_now()
+    if not rules or not rules_open(rules, moment):
+        return now
+    since = opened_since(rules, moment)
+    if since is None:
+        return now
+    return since.timestamp() + minutes * 60
+
+
+def backlight_for(device_id):
+    mode, minutes = hub_backlight()
+    info = devices.get(device_id) or {}
+    off_in = None
+    if mode != "stay" and not info.get("call_id"):
+        deadline = backlight_deadline(device_id)
+        if deadline is not None:
+            remain = deadline - time.time()
+            off_in = 0 if remain <= 0 else int(remain + 0.999)
+    return {"type": "backlight", "mode": mode, "minutes": minutes, "off_in": off_in}
 
 
 async def push_backlight():
-    payload = backlight_payload()
-    for info in list(devices.values()):
+    for device_id, info in list(devices.items()):
         ws = info.get("ws")
         if ws is None or ws.closed:
             continue
-        await send_json(ws, payload)
+        await send_json(ws, backlight_for(device_id))
 
 
 def clean_backlight(body):
     mode = (body.get("backlight_mode") or "stay").strip()
-    if mode not in ("stay", "after", "hours"):
+    if mode in ("after", "hours"):
+        mode = "start"
+    if mode not in ("stay", "start", "call"):
         raise ValueError("choose a backlight choice")
     try:
         minutes = int(body.get("backlight_minutes"))
@@ -1332,6 +1374,56 @@ def rules_open(rules, moment):
     if any(rule_covers(rule, moment) for rule in denies):
         return False
     return True
+
+
+def closed_since(rules, moment):
+    """When the current closed stretch began, using the hub clock.
+
+    A camera that connects late uses this same moment, so it does not start
+    the backlight wait over.
+    """
+    if rules_open(rules, moment):
+        return None
+    zone = moment.tzinfo
+    window_start = moment - timedelta(days=8)
+    points = [window_start]
+    day = window_start.date()
+    last = moment.date() + timedelta(days=1)
+    while day <= last:
+        for rule in rules:
+            for begin, end in intervals_starting(rule, day, zone):
+                if window_start <= begin <= moment:
+                    points.append(begin)
+                if window_start <= end <= moment:
+                    points.append(end)
+        day += timedelta(days=1)
+    since = None
+    for point in sorted(set(points)):
+        if rules_open(rules, point):
+            since = None
+        elif since is None:
+            since = point
+    return since
+
+
+def opened_since(rules, moment):
+    """When this camera's current open window began, on the hub clock.
+
+    A camera that connects after the window started uses this same moment,
+    so it gets the time still left rather than a new full wait.
+    """
+    if not rules or not rules_open(rules, moment):
+        return None
+    cursor = moment.replace(second=0, microsecond=0)
+    limit = cursor - timedelta(days=8)
+    opened = cursor
+    while cursor > limit:
+        earlier = cursor - timedelta(minutes=1)
+        if not rules_open(rules, earlier):
+            return opened
+        opened = earlier
+        cursor = earlier
+    return opened
 
 
 def next_open_at(rules, moment):
@@ -1605,7 +1697,10 @@ async def push_service():
         ws = info.get("ws")
         if ws is None or ws.closed:
             continue
-        await send_json(ws, {"type": "service", "open": bool(camera_access(device_id)["open"])})
+        payload = backlight_for(device_id)
+        payload["type"] = "service"
+        payload["open"] = bool(camera_access(device_id)["open"])
+        await send_json(ws, payload)
 
 
 async def push_devices():
@@ -1631,6 +1726,7 @@ async def end_call(call_id, reason):
     info = devices.get(call["device_id"])
     if info and info.get("call_id") == call_id:
         info["call_id"] = None
+    call_ended_at[call["device_id"]] = int(time.time())
     actor = user_by_id(call["user_id"])
     record_audit(
         call.get("username") or (actor["username"] if actor else ""),
@@ -1644,6 +1740,7 @@ async def end_call(call_id, reason):
     await send_json(call.get("user_ws"), message)
     if info:
         await send_json(info.get("ws"), message)
+    await push_backlight()
     await push_devices()
 
 
@@ -1742,6 +1839,15 @@ async def schedule_page(request):
     if user["role"] != "admin":
         raise web.HTTPFound("/calls")
     return page("schedule.html", "text/html")
+
+
+async def diag_page(request):
+    user = request_user(request)
+    if user is None:
+        raise web.HTTPFound("/")
+    if user["role"] != "admin":
+        raise web.HTTPFound("/calls")
+    return page("diag.html", "text/html")
 
 
 async def audit_page(request):
@@ -2439,6 +2545,128 @@ def keep_secret(body, field, clear_field, current):
     if field in body and (body.get(field) or "").strip():
         return body.get(field)
     return current
+
+
+def version_parts(text):
+    text = (text or "").strip()
+    if text[:1] in ("v", "V"):
+        text = text[1:]
+    parts = []
+    for piece in text.split("."):
+        digits = ""
+        for ch in piece:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def version_newer(latest, current):
+    left = version_parts(latest)
+    right = version_parts(current)
+    if not left or not right:
+        return False
+    width = max(len(left), len(right))
+    left = left + (0,) * (width - len(left))
+    right = right + (0,) * (width - len(right))
+    return left > right
+
+
+def clean_release_version(text):
+    text = (text or "").strip()
+    if text[:1] in ("v", "V"):
+        text = text[1:]
+    if not text or len(text) > 20 or re.fullmatch(r"\d+(?:\.\d+){0,3}", text) is None:
+        raise ValueError("that release version is not usable")
+    return text
+
+
+async def github_latest_version():
+    now = time.time()
+    if _release_cache["at"] and now - _release_cache["at"] < 600:
+        return _release_cache["version"], _release_cache["error"]
+    latest = ""
+    error = ""
+    try:
+        timeout = ClientTimeout(total=15)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(
+                "https://api.github.com/repos/hiway65n/petchatzOpenServer/releases/latest",
+                headers={"User-Agent": "petchatz-hub", "Accept": "application/vnd.github+json"},
+            ) as response:
+                if response.status != 200:
+                    error = "GitHub did not return the latest release"
+                else:
+                    payload = await response.json(content_type=None)
+                    latest = clean_release_version(payload.get("tag_name") or "")
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        error = "Could not check GitHub for a newer release"
+    _release_cache["at"] = now
+    _release_cache["version"] = latest
+    _release_cache["error"] = error
+    return latest, error
+
+
+def release_status_body(latest, error):
+    return {
+        "version": HUB_VERSION,
+        "latest": latest,
+        "update": bool(latest) and version_newer(latest, HUB_VERSION),
+        "error": error,
+    }
+
+
+async def api_version(request):
+    user = request_user(request)
+    if user is None or user["role"] != "admin":
+        raise web.HTTPForbidden()
+    latest, error = await github_latest_version()
+    return web.json_response(release_status_body(latest, error))
+
+
+def start_self_update(version):
+    script = os.path.join(BASE, "upgrade.sh")
+    if not os.path.isfile(script) or not os.access(script, os.X_OK):
+        raise ValueError("the update script is not installed")
+    unit = "petchatz-self-update-%d" % int(time.time())
+    completed = subprocess.run(
+        [
+            "systemd-run",
+            "--unit=%s" % unit,
+            "--collect",
+            "--setenv=PETCHATZ_VERSION=%s" % version,
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "could not start the update").strip()
+        raise ValueError(detail[:300])
+
+
+async def api_update(request):
+    user = request_user(request)
+    if user is None or user["role"] != "admin":
+        raise web.HTTPForbidden()
+    _release_cache["at"] = 0
+    latest, error = await github_latest_version()
+    if error or not latest:
+        raise web.HTTPBadRequest(text=error or "Could not check GitHub for a newer release")
+    if not version_newer(latest, HUB_VERSION):
+        raise web.HTTPBadRequest(text="this hub is already on the latest release")
+    try:
+        await asyncio.get_running_loop().run_in_executor(None, start_self_update, latest)
+    except ValueError as exc:
+        raise web.HTTPBadRequest(text=str(exc))
+    record_audit(user["username"], user["role"], "Started an update", detail="release " + latest)
+    return web.json_response({"ok": True, "version": latest})
 
 
 async def api_settings(request):
@@ -3637,7 +3865,14 @@ async def device_loop(ws, peer):
                 "hw": data.get("hw") or "",
                 "call_id": previous.get("call_id"),
             }
-            log.info("device online %s version %s", device_id, data.get("version"))
+            light = backlight_for(device_id)
+            log.info(
+                "device online %s version %s backlight %s off_in %s",
+                device_id,
+                data.get("version"),
+                light["mode"],
+                light["off_in"],
+            )
             remember_device(device_id)
             note_device_ip(device_id, peer)
             note_device_hw(device_id, data.get("hw") or "")
@@ -3649,10 +3884,7 @@ async def device_loop(ws, peer):
                     "capture": capture_payload(device_id),
                     "open": bool(camera_access(device_id)["open"]),
                     "screen": screen_state(),
-                    "backlight": {
-                        "mode": hub_backlight()[0],
-                        "minutes": hub_backlight()[1],
-                    },
+                    "backlight": light,
                 },
             )
             await push_devices()
@@ -3694,7 +3926,12 @@ async def device_loop(ws, peer):
         elif kind == "hangup" and device_id:
             await end_call(data.get("call_id"), "device hung up")
         elif kind == "log":
-            log.info("device log: %s", data.get("message"))
+            message = str(data.get("message") or "")[:500]
+            log.info("device log: %s", message)
+            if device_id:
+                rows = device_logs.setdefault(device_id, [])
+                rows.append({"at": int(time.time()), "message": message})
+                del rows[:-100]
     return device_id
 
 
@@ -3802,6 +4039,7 @@ async def start_call(ws, user, data):
     }
     record_audit(user["username"], user["role"], "Started a call", device_id=device_id)
     info["call_id"] = call_id
+    call_ended_at.pop(device_id, None)
     log.info("call %s user %s device %s", call_id, user["username"], device_id)
     await send_json(ws, {"type": "ringing", "call_id": call_id, "device_id": device_id})
     await send_json(info["ws"], {"type": "ring", "call_id": call_id})
@@ -4168,6 +4406,203 @@ async def screen_image(request):
     return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
+DEVICE_DIAG = r"""
+import subprocess
+
+def run(cmd):
+    try:
+        out = subprocess.check_output(cmd, stderr=subprocess.STDOUT, timeout=8)
+        return out.decode("utf-8", "replace")
+    except Exception as exc:
+        return str(exc)
+
+def show(title, text):
+    print("## " + title)
+    print((text or "").strip()[:4000])
+    print("")
+
+show("uptime", run(["uptime"]))
+show("memory", run(["free", "-m"]))
+show("addresses", run(["ip", "-4", "addr"]))
+show("wireless", run(["cat", "/proc/net/wireless"]))
+show("backlight", run(["sh", "-c", "cd /sys/class/backlight/backlight_lcd && grep -H . brightness actual_brightness max_brightness bl_power"]))
+show("sensor", run(["sh", "-c", "dmesg | grep -E 'ov[0-9]|Registered sensor' | tail -n 12"]))
+show("services", run(["sh", "-c", "systemctl is-active petchatz.service; systemctl is-active petchatz-ws.service"]))
+show("ws log", run(["journalctl", "-u", "petchatz-ws", "-n", "40", "--no-pager"]))
+"""
+
+
+def ping_report(ip):
+    try:
+        completed = subprocess.run(
+            ["ping", "-c", "3", "-W", "2", ip],
+            capture_output=True,
+            text=True,
+            timeout=12,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)
+    text = ((completed.stdout or "") + (completed.stderr or "")).strip()
+    return text or "ping produced no output"
+
+
+def hub_diag_text(device_id):
+    profile = device_profile(device_id)
+    info = devices.get(device_id) or {}
+    access = camera_access(device_id)
+    mode, minutes = hub_backlight()
+    light = backlight_for(device_id)
+    ws = info.get("ws")
+    online = ws is not None and not ws.closed
+    ended = call_ended_at.get(device_id)
+    if light["off_in"] is None:
+        off_text = "not scheduled"
+    elif light["off_in"] == 0:
+        off_text = "due now"
+    else:
+        off_text = "%s seconds" % light["off_in"]
+    lines = [
+        "nickname: %s" % (profile["nickname"] or ""),
+        "hardware: %s" % (info.get("hw") or profile.get("hw") or ""),
+        "version: %s" % (info.get("version") or ""),
+        "online: %s" % ("yes" if online else "no"),
+        "call in progress: %s" % ("yes" if info.get("call_id") else "no"),
+        "last address: %s" % (profile["last_ip"] or ""),
+        "hours: %s" % ("open" if access["open"] else "closed"),
+        "schedule: %s" % (access["schedule_message"] or "open"),
+        "backlight: %s, %s min, off in %s" % (mode, minutes, off_text),
+        "last call ended: %s" % (
+            format_when(datetime.fromtimestamp(ended, hub_zone())) if ended else "none since the hub started"
+        ),
+        "picture: %sx%s at %s fps" % (profile["width"], profile["height"], profile["frame_rate"]),
+        "echo cancellation: %s" % ("on" if profile["echo_cancel"] else "off"),
+        "noise suppression: %s" % ("on" if profile["noise_suppression"] else "off"),
+    ]
+    logs = device_logs.get(device_id) or []
+    lines.append("recent camera messages:")
+    if not logs:
+        lines.append("  none")
+    for row in logs[-30:]:
+        lines.append(
+            "  %s  %s" % (format_when(datetime.fromtimestamp(row["at"], hub_zone())), row["message"])
+        )
+    return "\n".join(lines)
+
+
+async def collect_diag(device_id):
+    profile = device_profile(device_id)
+    ip = profile["last_ip"]
+    remote = ""
+    error = ""
+    ping = ""
+    if not ip:
+        error = "this camera has no saved address"
+    else:
+        loop = asyncio.get_running_loop()
+        ping = await loop.run_in_executor(None, ping_report, ip)
+        try:
+            completed = await loop.run_in_executor(None, lambda: ssh_python(ip, DEVICE_DIAG, 45))
+        except subprocess.TimeoutExpired:
+            error = "the camera did not answer in time"
+        else:
+            remote = (completed.stdout or "")[:20000]
+            if completed.returncode != 0:
+                error = ((completed.stderr or "") or "the camera command failed").strip()[:500]
+    return {
+        "device_id": device_id,
+        "nickname": profile["nickname"] or device_id,
+        "hub": hub_diag_text(device_id),
+        "ping": ping,
+        "remote": remote,
+        "error": error,
+    }
+
+
+def chosen_devices(body):
+    if body.get("all"):
+        ids = saved_device_ids()
+    else:
+        ids = body.get("device_ids") or []
+        if not isinstance(ids, list):
+            raise ValueError("choose a camera")
+    cleaned = []
+    for item in ids:
+        device_id = str(item or "").strip()
+        if device_id and known_device(device_id) and device_id not in cleaned:
+            cleaned.append(device_id)
+    if not cleaned:
+        raise ValueError("choose a camera")
+    if len(cleaned) > 16:
+        raise ValueError("choose at most 16 cameras")
+    return cleaned
+
+
+async def api_diag(request):
+    user = request_user(request)
+    if user is None or user["role"] != "admin":
+        raise web.HTTPForbidden()
+    try:
+        ids = chosen_devices(await request.json())
+    except ValueError as exc:
+        raise web.HTTPBadRequest(text=str(exc))
+    reports = []
+    for device_id in ids:
+        reports.append(await collect_diag(device_id))
+    return web.json_response({"reports": reports})
+
+
+REBOOT_SCRIPT = r"""
+import subprocess
+started = False
+for cmd in ("/sbin/reboot", "/usr/sbin/reboot", "reboot"):
+    try:
+        subprocess.Popen([cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        started = True
+        break
+    except OSError:
+        continue
+print("reboot requested" if started else "reboot missing")
+"""
+
+
+async def api_reboot(request):
+    user = request_user(request)
+    if user is None or user["role"] != "admin":
+        raise web.HTTPForbidden()
+    try:
+        ids = chosen_devices(await request.json())
+    except ValueError as exc:
+        raise web.HTTPBadRequest(text=str(exc))
+    results = []
+    loop = asyncio.get_running_loop()
+    for device_id in ids:
+        profile = device_profile(device_id)
+        ip = profile["last_ip"]
+        if not ip:
+            results.append({"device_id": device_id, "nickname": profile["nickname"] or device_id, "ok": False, "error": "no saved address"})
+            continue
+        try:
+            completed = await loop.run_in_executor(
+                None,
+                lambda addr=ip: ssh_python(addr, REBOOT_SCRIPT, 40),
+            )
+        except subprocess.TimeoutExpired:
+            results.append({"device_id": device_id, "nickname": profile["nickname"] or device_id, "ok": True, "error": ""})
+            record_audit(user["username"], user["role"], "Rebooted camera", device_id=device_id, detail=ip)
+            continue
+        ok = "reboot requested" in (completed.stdout or "")
+        if ok:
+            record_audit(user["username"], user["role"], "Rebooted camera", device_id=device_id, detail=ip)
+        results.append({
+            "device_id": device_id,
+            "nickname": profile["nickname"] or device_id,
+            "ok": ok,
+            "error": "" if ok else ((completed.stderr or completed.stdout or "reboot failed").strip()[:300]),
+        })
+    return web.json_response({"results": results})
+
+
 def make_app():
     app = web.Application(client_max_size=2 * 1024 * 1024, middlewares=[remember_client])
     app.cleanup_ctx.append(hours_watch)
@@ -4186,6 +4621,7 @@ def make_app():
             web.get("/settings", settings_page),
             web.get("/audit", audit_page),
             web.get("/schedule", schedule_page),
+            web.get("/diag", diag_page),
             web.get("/app.css", app_css),
             web.get("/common.js", common_js),
             web.post("/login", login),
@@ -4203,6 +4639,8 @@ def make_app():
             web.post("/api/device/remove", api_device_remove),
             web.post("/api/device/deploy", api_device_deploy),
             web.get("/api/device/network", api_device_network),
+            web.post("/api/diag", api_diag),
+            web.post("/api/diag/reboot", api_reboot),
             web.post("/api/device/scan", api_device_scan),
             web.post("/api/device/setup", api_device_setup),
             web.post("/api/treat", api_treat),
@@ -4212,6 +4650,8 @@ def make_app():
             web.post("/api/screen", api_screen_save),
             web.post("/api/screen/remove", api_screen_remove),
             web.get("/api/settings", api_settings),
+            web.get("/api/version", api_version),
+            web.post("/api/update", api_update),
             web.post("/api/settings", api_settings_save),
             web.post("/api/mail/test", api_mail_test),
             web.post("/api/logo", api_logo_save),

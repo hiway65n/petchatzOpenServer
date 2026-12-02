@@ -57,7 +57,7 @@ The device is the caller in WebRTC terms: it creates the offer when it receives 
 | `GET /calls` | Call page for a signed-in person |
 | `GET /help` | Caller guide. An admin who is signed in also receives the admin sections. Anyone else does not |
 | `GET /logo` | Saved logo picture. Anyone can load it. Missing until an admin saves one |
-| `GET /users`, `GET /devices`, `GET /schedule`, `GET /audit`, `GET /settings` | Admin pages. Anyone else is sent back to Calls |
+| `GET /users`, `GET /devices`, `GET /schedule`, `GET /audit`, `GET /settings`, `GET /diag` | Admin pages. Anyone else is sent back to Calls |
 | `POST /login`, `POST /logout`, `GET /api/session` | Session cookie `sid` |
 | `GET /api/devices` | Cameras for this session |
 | `GET /api/users`, `POST /api/users`, `POST /api/users/delete`, `POST /api/assign`, `POST /api/account` | Admin. Accounts, camera access, enabled flag, expiration, and deleting an account |
@@ -66,10 +66,12 @@ The device is the caller in WebRTC terms: it creates the offer when it receives 
 | `POST /api/device`, `POST /api/device/remove` | Admin. Save or remove one camera |
 | `POST /api/device/deploy` | Admin. Given a home-network address, install the watchdog drop-in, point the camera at the hub, and reload its screen. Uses the empty root password the camera shipped with |
 | `GET /api/device/network`, `POST /api/device/scan`, `POST /api/device/setup` | Admin. Scan the hub's home network for cameras, then set up one or several. The scan stays on that private network |
+| `POST /api/diag`, `POST /api/diag/reboot` | Admin. Read diagnostics for one camera or several, or reboot the selected cameras |
 | `POST /api/treat` | Signed-in user who can call that camera, and only when treats are turned on for it. Refused outside an operating window or after that camera's 24-hour limit |
 | `POST /api/scent` | Signed-in user who can call that camera, and only when scent is turned on for it. Refused outside an operating window or after that camera's 24-hour limit |
 | `GET /api/hours`, `POST /api/hours`, `POST /api/hours/remove`, `POST /api/hours/limits`, `POST /api/hours/timezone` | Admin. Operating windows, daily treat and scent limits, and the house time zone |
 | `GET /api/settings`, `POST /api/settings` | Admin. Public name, tunnel, relays, and the mail server. Secrets are not returned, only whether one is saved and its last four characters |
+| `GET /api/version`, `POST /api/update` | Admin. Compare this hub with the latest GitHub release, and start that update |
 | `POST /api/mail/test` | Admin. Sends one test message after mail is saved |
 | `POST /api/logo`, `POST /api/logo/remove` | Admin. Save or remove the PNG, JPEG, or GIF used as the heading and in guest mail |
 | `GET /api/tasks`, `POST /api/tasks`, `POST /api/tasks/run` | Admin. Daily tasks. The built-in task deletes expired guest accounts |

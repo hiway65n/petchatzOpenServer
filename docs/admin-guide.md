@@ -2,6 +2,8 @@
 
 This is the full guide for an admin. On the hub, Help includes this only while an admin is signed in. A caller, or someone who is not signed in, receives [guide.md](guide.md) and does not receive these sections. Install, the camera, and the network are in [install.md](install.md), [device.md](device.md), and [off-lan.md](off-lan.md).
 
+About, at the bottom of Settings, shows this hub's version and compares it with the latest GitHub release. Update downloads that release, keeps this hub's settings, and restarts it. Live calls drop.
+
 ## Calls
 
 The caller steps are in [guide.md](guide.md). An admin can call every camera, not only the ones assigned to one person. Mute and Camera off change the admin's own microphone and camera. Camera off replaces the pet's picture with Call in progress until the camera is turned back on. The pet camera does not flip or turn off.
@@ -44,7 +46,7 @@ Name is the title on the pages, on the guest printout, and in email. Leave it bl
 
 Guest instructions are the text of the printed page and the email. `{name}`, `{logo}`, `{camera}`, `{expires}`, `{address}`, `{username}`, and `{password}` are filled in for each guest. `{logo}` is the saved picture. The text has to keep `{username}` and `{password}`. Restore the starting text puts the original wording back in the box. Save to keep it.
 
-Camera backlight is one choice for every camera. It can stay on, turn off after a call, or stay on through active hours. The wait is in minutes, and the same wait starts when an out-of-service window begins. The light turns on when a call starts and when active hours start. Leave on during active hours skips the after-call wait. 0 turns it off right away. This switches the panel light, not just the picture on the page.
+Camera backlight is one choice for every camera. Always on leaves the panel lit. Only on during a call, or when an active window starts, lights the panel for a call and for the saved minutes after an active window begins, then turns it off. Only during a call lights the panel while a call is up and turns it off when the call ends. The hub counts those minutes from the start of that camera's own open window. A camera that connects after the window has already started gets only the time still left, and stays dark if that wait has already passed. A camera with no schedule has no window start, so that choice behaves like only during a call. 0 turns it off as soon as the window starts. This switches the panel light, not just the picture on the page.
 
 How people open the page is either a web address you publish or a Cloudflare Tunnel. The tunnel carries the page only. Calls still need a relay. Leave this hub's relay on for calls inside the house, and add one cloud relay when callers are away. Keys and the tunnel token are stored on the hub. After one is saved, the page shows only its last four characters.
 

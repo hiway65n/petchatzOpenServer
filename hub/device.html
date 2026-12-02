@@ -93,6 +93,8 @@
       }
     }
 
+    var offAtPerf = 0;
+
     function sendBacklight(on) {
       backlightOn = !!on;
       if (!localWs || localWs.readyState !== 1) return;
@@ -106,66 +108,60 @@
     }
 
     function wakeBacklight() {
-      cancelBacklight();
       sendBacklight(true);
     }
 
-    function scheduleBacklightOff() {
+    function tickBacklight() {
+      if (callId || !offAtPerf) return;
+      if (performance.now() < offAtPerf) return;
+      offAtPerf = 0;
       cancelBacklight();
-      if (backlight.mode === "stay" || callId) return;
-      var ms = backlight.minutes * 60 * 1000;
-      if (ms <= 0) {
+      sendBacklight(false);
+    }
+
+    function armBacklight(seconds) {
+      cancelBacklight();
+      if (callId || backlight.mode === "stay" || seconds === null || seconds === undefined || seconds === "") {
+        offAtPerf = 0;
+        wakeBacklight();
+        return;
+      }
+      seconds = parseInt(seconds, 10);
+      if (isNaN(seconds) || seconds <= 0) {
+        offAtPerf = 0;
         sendBacklight(false);
         return;
       }
-      backlightTimer = setTimeout(function() {
-        backlightTimer = null;
-        if (callId) return;
-        if (backlight.mode === "hours" && inService) return;
-        sendBacklight(false);
-      }, ms);
-    }
-
-    function storeBacklight(data) {
-      data = data || {};
-      if (data.mode === "stay" || data.mode === "after" || data.mode === "hours") backlight.mode = data.mode;
-      var minutes = parseInt(data.minutes, 10);
-      if (minutes >= 0 && minutes <= 240) backlight.minutes = minutes;
-      log("backlight " + backlight.mode + " " + backlight.minutes);
+      offAtPerf = performance.now() + seconds * 1000;
+      wakeBacklight();
+      backlightTimer = setTimeout(tickBacklight, seconds * 1000);
+      log("backlight off in " + seconds);
     }
 
     function applyBacklight(data) {
-      storeBacklight(data);
-      if (backlight.mode === "stay" || callId || (backlight.mode === "hours" && inService)) wakeBacklight();
-      else if (!inService) scheduleBacklightOff();
-      else if (backlight.mode === "after") return;
+      data = data || {};
+      if (data.mode === "after" || data.mode === "hours") data.mode = "start";
+      if (data.mode === "stay" || data.mode === "start" || data.mode === "call") backlight.mode = data.mode;
+      var minutes = parseInt(data.minutes, 10);
+      if (minutes >= 0 && minutes <= 240) backlight.minutes = minutes;
+      log("backlight " + backlight.mode + " " + backlight.minutes);
+      armBacklight(data.off_in);
     }
 
     function noteService(open) {
       var next = open !== false;
-      var changed = !sawService || inService !== next;
       sawService = true;
       inService = next;
       showService();
-      if (!changed) return;
-      if (backlight.mode === "stay" || next) wakeBacklight();
-      else if (!callId) scheduleBacklightOff();
     }
 
     function onCallStart() {
+      offAtPerf = 0;
+      cancelBacklight();
       wakeBacklight();
     }
 
     function onCallEnd() {
-      if (backlight.mode === "after") {
-        scheduleBacklightOff();
-        return;
-      }
-      if (backlight.mode === "hours" && !inService) {
-        scheduleBacklightOff();
-        return;
-      }
-      wakeBacklight();
     }
 
     function applyFlag(value, current) {
@@ -369,8 +365,8 @@
         iceServers = data.iceServers;
         log("ice servers " + iceServers.length);
         applyCapture(data.capture);
-        storeBacklight(data.backlight);
         noteService(data.open !== false);
+        applyBacklight(data.backlight);
         log(inService ? "service open" : "service closed");
         applyScreen(data.screen);
       } else if (data.type === "screen") {
@@ -379,6 +375,7 @@
         applyBacklight(data);
       } else if (data.type === "service") {
         noteService(data.open !== false);
+        applyBacklight(data);
         log(inService ? "service open" : "service closed");
       } else if (data.type === "capture") {
         applyCapture(data);
@@ -464,6 +461,7 @@
         sendBacklight(backlightOn);
         if (localPing) clearInterval(localPing);
         localPing = setInterval(function() {
+          tickBacklight();
           if (localWs && localWs.readyState === 1) localWs.send("/ping");
         }, 5000);
       };

@@ -15,6 +15,7 @@
       <a href="/devices">Devices</a>
       <a href="/schedule">Schedule</a>
       <a href="/audit">Activity</a>
+      <a href="/diag">Diagnostics</a>
       <a class="here" href="/settings">Settings</a>
       <a href="/help">Help</a>
       <span class="who" id="who"></span>
@@ -140,13 +141,13 @@
       <h2>Camera backlight</h2>
       <label for="backlight-mode">All cameras</label>
       <select id="backlight-mode">
-        <option value="stay">Leave the backlight on</option>
-        <option value="after">Turn off after a call</option>
-        <option value="hours">Leave on during active hours</option>
+        <option value="stay">Always on</option>
+        <option value="start">Only on during a call, or when an active window starts</option>
+        <option value="call">Only during a call</option>
       </select>
-      <label for="backlight-minutes">Minutes before it turns off</label>
+      <label for="backlight-minutes">Minutes after an active window starts</label>
       <input id="backlight-minutes" inputmode="numeric" value="5">
-      <p class="sub">This one choice applies to every camera. Turn off after a call waits this many minutes after a call, and the same wait starts when an out-of-service window begins. The backlight turns on when a call starts and when active hours start. Leave on during active hours skips the after-call wait. 0 turns it off right away. Leave the backlight on does not use the timer. This switches the panel light, not just the picture on the page.</p>
+      <p class="sub">This one choice applies to every camera. Always on leaves the panel lit. Only on during a call, or when an active window starts, lights the panel for a call and for this many minutes after an active window begins, then turns it off. Only during a call lights the panel while a call is up and turns it off when the call ends. A camera with no schedule has no window start, so that choice behaves like only during a call. 0 turns it off as soon as the window starts. This switches the panel light, not just the picture on the page.</p>
       <button type="submit">Save backlight</button>
       <p id="backlight-msg"></p>
     </form>
@@ -156,6 +157,13 @@
       <div id="task-list"></div>
       <p id="task-msg"></p>
     </form>
+    <section id="about" class="card">
+      <h2>About</h2>
+      <p id="about-current">This hub is checking its version.</p>
+      <p id="about-latest" class="sub"></p>
+      <button id="update-now" class="hidden" type="button">Update</button>
+      <p id="about-msg"></p>
+    </section>
     <p id="settings-msg"></p>
   </main>
   <script src="/common.js"></script>
@@ -219,7 +227,9 @@
       document.getElementById("logo-remove").className = body.logo_set ? "ghost" : "ghost hidden";
       document.getElementById("guest-template").value = body.guest_template || "";
       guestTemplateDefault = body.guest_template_default || "";
-      var lightMode = body.backlight_mode === "after" || body.backlight_mode === "hours" ? body.backlight_mode : "stay";
+      var lightMode = body.backlight_mode;
+      if (lightMode === "after" || lightMode === "hours") lightMode = "start";
+      if (lightMode !== "start" && lightMode !== "call") lightMode = "stay";
       document.getElementById("backlight-mode").value = lightMode;
       document.getElementById("backlight-minutes").value = body.backlight_minutes === 0 ? 0 : (body.backlight_minutes || 5);
       var install = document.getElementById("install-cloudflared");
@@ -292,10 +302,48 @@
       });
     };
 
+    function showVersion(body) {
+      document.getElementById("about-current").textContent = "This hub is version " + (body.version || "unknown") + ".";
+      var latest = document.getElementById("about-latest");
+      var button = document.getElementById("update-now");
+      button.className = "hidden";
+      button.onclick = null;
+      if (body.error) {
+        latest.textContent = body.error;
+        return;
+      }
+      if (!body.latest) {
+        latest.textContent = "No GitHub release was found.";
+        return;
+      }
+      if (body.update) {
+        latest.textContent = "Release " + body.latest + " is available.";
+        button.textContent = "Update to " + body.latest;
+        button.className = "";
+        button.onclick = function() {
+          if (!window.confirm("Update this hub to " + body.latest + "? Live calls will drop. Settings, accounts, and cameras are kept.")) return;
+          button.disabled = true;
+          document.getElementById("about-msg").textContent = "Starting the update.";
+          fetch("/api/update", {method: "POST"}).then(function(r) {
+            if (!r.ok) return r.text().then(function(text) { throw new Error(text || "The update did not start."); });
+            document.getElementById("about-msg").textContent = "Update started. This page will stop responding while the hub restarts. Refresh in a minute.";
+          }).catch(function(err) {
+            button.disabled = false;
+            document.getElementById("about-msg").textContent = err.message || "The update did not start.";
+          });
+        };
+        return;
+      }
+      latest.textContent = "This is the latest release.";
+    }
+
     requireSession(true).then(function(user) {
       if (!user) return;
       loadSettings();
       loadTasks();
+      fetch("/api/version").then(function(r) { return r.json(); }).then(showVersion).catch(function() {
+        document.getElementById("about-latest").textContent = "Could not check GitHub for a newer release.";
+      });
     });
 
     function padTime(n) {
