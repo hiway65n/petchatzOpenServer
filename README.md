@@ -41,7 +41,7 @@ The design of the call path is in [docs/architecture.md](docs/architecture.md). 
 | `hub/petchatz-hub.service` | systemd unit |
 | `hub/config.example.json` | Shape of the config file created at install |
 | `deploy/setup.sh` | First-time install on Ubuntu |
-| `deploy/upgrade.sh` | Download release 1.2 onto an existing hub and keep its settings |
+| `deploy/upgrade.sh` | Download release 1.2.1 onto an existing hub and keep its settings |
 | `deploy/enable-offlan.sh` | Set the external name and TURN's public address |
 | `deploy/petchatz-ws-no-reboot.conf` | Device drop-in so a missed watchdog restarts the service instead of the board |
 | `tools/reload_kiosk.py` | Reload the device page without restarting its services |

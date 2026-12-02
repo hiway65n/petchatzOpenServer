@@ -50,7 +50,7 @@ scent_sent_at = {}
 SCENT_SECONDS = 10
 TASK_DELETE_GUESTS = "delete-expired-guests"
 GUEST_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-HUB_VERSION = "1.2"
+HUB_VERSION = "1.2.1"
 DEFAULT_INSTANCE_NAME = "OpenPetChatz"
 _release_cache = {"at": 0, "version": "", "error": ""}
 LOGO_PATH = os.path.join(BASE, "logo.img")
@@ -2628,10 +2628,56 @@ async def api_version(request):
     return web.json_response(release_status_body(latest, error))
 
 
+def normalize_update_script(script):
+    with open(script, "rb") as handle:
+        raw = handle.read()
+    if b"\r" not in raw:
+        return
+    text = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    with open(script, "wb") as handle:
+        handle.write(text)
+    os.chmod(script, 0o755)
+
+
+def update_unit_failure(unit):
+    completed = subprocess.run(
+        ["systemctl", "show", unit, "-p", "ActiveState", "-p", "Result", "-p", "ExecMainStatus"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    fields = {}
+    for line in (completed.stdout or "").splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        fields[key] = value.strip()
+    active = fields.get("ActiveState", "")
+    result = fields.get("Result", "")
+    if active == "failed" or result == "exit-code":
+        status = fields.get("ExecMainStatus", "")
+        if status and status != "0":
+            return "the update script stopped before it could run (status %s)" % status
+        return "the update script stopped before it could run"
+    journal = subprocess.run(
+        ["journalctl", "-u", unit, "-n", "12", "--no-pager", "-o", "cat"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    text = journal.stdout or ""
+    if "Failed to execute" in text or "status=203" in text:
+        return "the update script did not start"
+    return ""
+
+
 def start_self_update(version):
     script = os.path.join(BASE, "upgrade.sh")
     if not os.path.isfile(script) or not os.access(script, os.X_OK):
         raise ValueError("the update script is not installed")
+    normalize_update_script(script)
     unit = "petchatz-self-update-%d" % int(time.time())
     completed = subprocess.run(
         [
@@ -2649,6 +2695,12 @@ def start_self_update(version):
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "could not start the update").strip()
         raise ValueError(detail[:300])
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        time.sleep(0.4)
+        failure = update_unit_failure(unit)
+        if failure:
+            raise ValueError(failure)
 
 
 async def api_update(request):

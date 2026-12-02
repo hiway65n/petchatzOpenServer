@@ -1,6 +1,6 @@
 #!/bin/bash
 # Install the on-prem PetChatz hub on a fresh Ubuntu machine.
-# Usage, as root, from the release 1.2 archive:  chmod +x deploy/setup.sh && ./deploy/setup.sh <lan-ip>
+# Usage, as root, from the release 1.2.1 archive:  chmod +x deploy/setup.sh && ./deploy/setup.sh <lan-ip>
 # Download that archive with wget, then unpack it, as described in docs/install.md.
 # The archive does not mark this script executable.
 # The LAN IP is the address phones and the PetChatz device use to reach this machine.
@@ -25,7 +25,7 @@ fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST=/opt/petchatz-hub
-VERSION="${PETCHATZ_VERSION:-1.2}"
+VERSION="${PETCHATZ_VERSION:-1.2.1}"
 ARCHIVE="${PETCHATZ_ARCHIVE:-https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v${VERSION}.tar.gz}"
 
 if [[ ! -f "$ROOT/hub/server.py" ]]; then
@@ -46,7 +46,7 @@ fi
 
 if [[ -f "$DEST/config.json" ]]; then
   echo "$DEST/config.json already exists. Refusing to rotate passwords." >&2
-  echo "To update program files from release 1.2 and keep this hub's settings, run /opt/petchatz-hub/upgrade.sh as root." >&2
+  echo "To update program files from release 1.2.1 and keep this hub's settings, run /opt/petchatz-hub/upgrade.sh as root." >&2
   exit 1
 fi
 

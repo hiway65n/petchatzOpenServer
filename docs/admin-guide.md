@@ -2,7 +2,7 @@
 
 This is the full guide for an admin. On the hub, Help includes this only while an admin is signed in. A caller, or someone who is not signed in, receives [guide.md](guide.md) and does not receive these sections. Install, the camera, and the network are in [install.md](install.md), [device.md](device.md), and [off-lan.md](off-lan.md).
 
-About, at the bottom of Settings, shows this hub's version and compares it with the latest GitHub release. Update downloads that release, keeps this hub's settings, and restarts it. Live calls drop.
+About, at the bottom of Settings, shows this hub's version and compares it with the latest GitHub release. Update downloads that release, keeps this hub's settings, and restarts it. Live calls drop. If the update script cannot start, Settings says so instead of reporting success.
 
 ## Calls
 
