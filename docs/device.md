@@ -125,7 +125,7 @@ Treats are sent from the call page on the device. When Devices has Treat dispens
 ## Leave these alone
 
 - Do not restart `petchatz.service` to reload a page. Use `tools/reload_kiosk.py`.
-- Do not turn the second CPU on. The board has one Cortex-A9 online. Trying to online the other one coincided with a reboot. One core is also why the call has to stay small. See [call-quality.md](call-quality.md).
+- Do not turn the second CPU on. The HD and non-HD boards are both an i.MX6 Solo, with one Cortex-A9. The kernel still lists a second core, and turning that core on rebooted a non-HD board. See [call-quality.md](call-quality.md).
 - Do not drive `wss://localhost` from the hub. That socket is on the device, for the kiosk.
 
 ## The unit that was checked

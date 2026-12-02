@@ -8,6 +8,8 @@ The device asks its camera for an ideal size and frame rate saved per camera. A 
 
 The computer still requests a modest camera and caps its outgoing video sender at about 200 kbit/s and 12 fps after the answer is built. That cap is on the computer's outbound sender only. The computer's microphone processing is not part of the per-camera settings.
 
+The camera page caps its own outgoing video after the offer is built, and again when the connection completes. The cap is 250 kbit/s below 640 wide, 350 kbit/s at 640, and 450 kbit/s at 1280. It uses the sender's max bitrate. It does not edit the SDP. Chromium 69 logs `video cap` followed by the bitrate when the cap is accepted.
+
 The device page does not rewrite the SDP. It logs the camera track's `readyState` and `getSettings()`, then every few seconds logs outbound RTP bytes. Those lines show up in `journalctl -u petchatz-hub` as `device log:`.
 
 On the computer page the remote picture is muted (so autoplay is allowed) and the device's audio goes to a separate `<audio autoplay>` element. Both `play()` calls run from the Call button click.
@@ -33,7 +35,7 @@ These are recorded so the next edit does not repeat them.
    - `bytes sent` stays 0 after ICE is `completed`: the device is not transmitting. Suspect SDP changes before suspecting the computer.
    - Bytes increase and the computer is still black: suspect playback (autoplay, a muted element that is also the only place audio was attached, or a jitter-buffer setting).
 
-Do not add a second CPU online to buy headroom. That was tried once and the board rebooted.
+Do not turn on the second CPU. Both the HD and non-HD boards identify themselves as an i.MX6 Solo, which has one Cortex-A9. The kernel still lists `cpu@1`, and that core is offline. There is no `cpu1/online` file. The switch is `cpu1/hotplug/target`. Turning it on rebooted a non-HD board. The HD board is the same Solo, so that switch was left off.
 
 ## Low light
 

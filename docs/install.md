@@ -2,12 +2,12 @@
 
 Use a small Ubuntu machine that stays on. The first hub was Ubuntu 24.04 with Python 3.12 and the `python3-aiohttp` apt package (3.9.x). The service listens on port 443, so it runs as root. coturn listens on UDP 3478.
 
-On that machine, download release 1.1 and install it:
+On that machine, download release 1.2 and install it:
 
 ```bash
-wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.1.tar.gz
-tar -xzf v1.1.tar.gz
-cd petchatzOpenServer-1.1
+wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.2.tar.gz
+tar -xzf v1.2.tar.gz
+cd petchatzOpenServer-1.2
 chmod +x deploy/setup.sh deploy/upgrade.sh
 sudo ./deploy/setup.sh 192.168.1.20
 ```
@@ -33,12 +33,12 @@ Open `https://<hub-ip>/` from another computer on the LAN and accept the certifi
 
 ## Update code on a hub that is already installed
 
-`setup.sh` will not overwrite an existing hub. Download release 1.1 again and run its upgrade script:
+`setup.sh` will not overwrite an existing hub. Download release 1.2 again and run its upgrade script:
 
 ```bash
-wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.1.tar.gz
-tar -xzf v1.1.tar.gz
-cd petchatzOpenServer-1.1
+wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.2.tar.gz
+tar -xzf v1.2.tar.gz
+cd petchatzOpenServer-1.2
 chmod +x deploy/setup.sh deploy/upgrade.sh
 sudo ./deploy/upgrade.sh
 ```

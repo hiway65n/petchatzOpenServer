@@ -2,9 +2,9 @@
 # Update program files on a hub that is already installed.
 # Usage, as root on the hub:  chmod +x deploy/upgrade.sh && ./deploy/upgrade.sh
 # The release archive does not mark this script executable. /opt/petchatz-hub/upgrade.sh is installed executable.
-# Downloads release 1.1 from GitHub with wget. Leaves settings, the database,
+# Downloads release 1.2 from GitHub with wget. Leaves settings, the database,
 # certificates, TURN config, the tunnel token, the logo, and idle pictures alone.
-# PETCHATZ_VERSION overrides 1.1. PETCHATZ_ARCHIVE overrides the download URL.
+# PETCHATZ_VERSION overrides 1.2. PETCHATZ_ARCHIVE overrides the download URL.
 set -euo pipefail
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -18,7 +18,7 @@ if [[ ! -f "$DEST/config.json" ]]; then
   exit 1
 fi
 
-VERSION="${PETCHATZ_VERSION:-1.1}"
+VERSION="${PETCHATZ_VERSION:-1.2}"
 ARCHIVE="${PETCHATZ_ARCHIVE:-https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v${VERSION}.tar.gz}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

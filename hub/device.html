@@ -291,7 +291,7 @@
         localStream = stream;
         var videoTrack = stream.getVideoTracks()[0];
         var audioTrack = stream.getAudioTracks()[0];
-        log("camera " + (videoTrack ? videoTrack.readyState : "none") + " " + JSON.stringify(videoTrack && videoTrack.getSettings ? videoTrack.getSettings() : {}) + " mic " + (audioTrack ? audioTrack.readyState : "none"));
+        log("camera " + (videoTrack ? videoTrack.readyState : "none") + " " + JSON.stringify(videoTrack && videoTrack.getSettings ? videoTrack.getSettings() : {}) + " mic " + (audioTrack ? audioTrack.readyState : "none") + " " + JSON.stringify(audioTrack && audioTrack.getSettings ? audioTrack.getSettings() : {}));
         pc = new RTCPeerConnection({sdpSemantics: "unified-plan", iceServers: iceServers});
         localStream.getTracks().forEach(function(track) { pc.addTrack(track, localStream); });
         pc.ontrack = attachRemote;
@@ -313,12 +313,14 @@
           if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
             callConnected = true;
             if (callerVideo) setStatus("Connected");
+            capOutgoingVideo();
           }
         };
         return pc.createOffer();
       }).then(function(offer) {
         return pc.setLocalDescription(offer);
       }).then(function() {
+        capOutgoingVideo();
         statsTimer = setInterval(sampleStats, 5000);
         send({type: "offer", call_id: callId, sdp: pc.localDescription.sdp});
         pendingIce.forEach(function(candidate) {
@@ -334,6 +336,30 @@
         send({type: "hangup", call_id: callId});
         stopMedia();
       });
+    }
+
+    function capOutgoingVideo() {
+      if (!pc || !pc.getSenders) return;
+      var bitrate = 250000;
+      if (capture.width >= 1280) bitrate = 450000;
+      else if (capture.width >= 640) bitrate = 350000;
+      var senders = pc.getSenders();
+      for (var i = 0; i < senders.length; i++) {
+        var sender = senders[i];
+        if (!sender.track || sender.track.kind !== "video" || !sender.getParameters || !sender.setParameters) continue;
+        try {
+          var params = sender.getParameters();
+          if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+          params.encodings[0].maxBitrate = bitrate;
+          sender.setParameters(params).then(function() {
+            log("video cap " + bitrate);
+          }, function(err) {
+            log("video cap failed " + err);
+          });
+        } catch (err) {
+          log("video cap failed " + err);
+        }
+      }
     }
 
     function sampleStats() {
