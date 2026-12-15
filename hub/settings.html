@@ -21,7 +21,7 @@
       <span class="who" id="who"></span>
       <form method="post" action="/logout"><button class="ghost" type="submit">Sign out</button></form>
     </nav>
-    <p class="sub">The name, guest instructions, camera backlight, how people open the page, relays, mail, and tasks. <a href="/help#settings">Guide</a></p>
+    <p class="sub">The name, guest instructions, camera backlight, camera health, how people open the page, relays, mail, and tasks. <a href="/help#settings">Guide</a></p>
     <form id="brand" class="card">
       <h2>Name and logo</h2>
       <label for="instance-name">Name</label>
@@ -151,6 +151,22 @@
       <button type="submit">Save backlight</button>
       <p id="backlight-msg"></p>
     </form>
+    <form id="health" class="card">
+      <h2>Camera health</h2>
+      <label for="health-every">How often</label>
+      <select id="health-every">
+        <option value="0">Off</option>
+        <option value="15">Every 15 minutes</option>
+        <option value="60">Every hour</option>
+        <option value="360">Every 6 hours</option>
+        <option value="1440">Once a day</option>
+      </select>
+      <p class="sub">This applies to every connected camera. A camera that is not running the current page is rebooted so it loads that page. A camera in a call is left alone until the next check. The first check waits one full interval after you save. Check now runs it immediately.</p>
+      <p id="health-last" class="sub"></p>
+      <button type="submit">Save health check</button>
+      <button id="health-run" class="ghost" type="button">Check now</button>
+      <p id="health-msg"></p>
+    </form>
     <form id="tasks" class="card">
       <h2>Tasks</h2>
       <p class="sub">Each task runs once a day at the time you choose, using the house time zone from Schedule. Turning one on after today's time has passed waits until tomorrow. Run now does it immediately.</p>
@@ -232,6 +248,11 @@
       if (lightMode !== "start" && lightMode !== "call") lightMode = "stay";
       document.getElementById("backlight-mode").value = lightMode;
       document.getElementById("backlight-minutes").value = body.backlight_minutes === 0 ? 0 : (body.backlight_minutes || 5);
+      var healthEvery = String(body.health_every || 0);
+      if (["0", "15", "60", "360", "1440"].indexOf(healthEvery) < 0) healthEvery = "0";
+      document.getElementById("health-every").value = healthEvery;
+      var healthWhen = body.health_last_run ? new Date(body.health_last_run * 1000).toLocaleString() : "not yet";
+      document.getElementById("health-last").textContent = "Last check: " + healthWhen + (body.health_last_result ? ". " + body.health_last_result : "");
       var install = document.getElementById("install-cloudflared");
       install.className = body.cloudflared_installed ? "ghost hidden" : "ghost";
       showAccessMode();
@@ -516,6 +537,43 @@
     document.getElementById("guest-template-reset").onclick = function() {
       document.getElementById("guest-template").value = guestTemplateDefault;
       document.getElementById("brand-msg").textContent = "Starting text restored in the box. Save to keep it.";
+    };
+
+    document.getElementById("health").onsubmit = function(event) {
+      event.preventDefault();
+      fetch("/api/settings", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({health_every: document.getElementById("health-every").value})
+      }).then(function(r) {
+        if (!r.ok) {
+          say("health-msg", r, "");
+          return;
+        }
+        r.json().then(function(saved) {
+          showSettings(saved);
+          document.getElementById("health-msg").textContent = "Saved.";
+        });
+      }).catch(function() {
+        document.getElementById("health-msg").textContent = "The health check was not saved.";
+      });
+    };
+
+    document.getElementById("health-run").onclick = function() {
+      if (!window.confirm("Check every connected camera now? A camera that is not on the current page will reboot, and a call on that camera will drop.")) return;
+      document.getElementById("health-msg").textContent = "Checking cameras.";
+      fetch("/api/health/run", {method: "POST"}).then(function(r) {
+        if (!r.ok) {
+          say("health-msg", r, "");
+          return;
+        }
+        r.json().then(function(saved) {
+          showSettings(saved);
+          document.getElementById("health-msg").textContent = saved.notice || "Checked.";
+        });
+      }).catch(function() {
+        document.getElementById("health-msg").textContent = "The health check did not run.";
+      });
     };
 
     document.getElementById("backlight").onsubmit = function(event) {

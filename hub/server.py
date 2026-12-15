@@ -50,7 +50,9 @@ scent_sent_at = {}
 SCENT_SECONDS = 10
 TASK_DELETE_GUESTS = "delete-expired-guests"
 GUEST_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-HUB_VERSION = "1.2.1"
+HUB_VERSION = "1.3"
+PAGE_POLICY = 1
+HEALTH_INTERVALS = (0, 15, 60, 360, 1440)
 DEFAULT_INSTANCE_NAME = "OpenPetChatz"
 _release_cache = {"at": 0, "version": "", "error": ""}
 LOGO_PATH = os.path.join(BASE, "logo.img")
@@ -238,6 +240,35 @@ def connect_db():
                 """,
                 (TASK_DELETE_GUESTS,),
             )
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS calls_log (
+                id INTEGER PRIMARY KEY,
+                started INTEGER NOT NULL,
+                ended INTEGER,
+                username TEXT NOT NULL DEFAULT '',
+                role TEXT NOT NULL DEFAULT '',
+                device_id TEXT NOT NULL DEFAULT '',
+                nickname TEXT NOT NULL DEFAULT '',
+                audit_id INTEGER
+            )
+            """
+        )
+        db.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS calls_log_audit
+            ON calls_log(audit_id) WHERE audit_id IS NOT NULL
+            """
+        )
+        db.execute(
+            """
+            INSERT OR IGNORE INTO calls_log
+                (started, username, role, device_id, nickname, audit_id)
+            SELECT at, username, role, device_id, nickname, id
+            FROM audit
+            WHERE action = 'Started a call'
+            """
+        )
         db.commit()
         count = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
         if count == 0:
@@ -688,6 +719,42 @@ async def remember_client(request, handler):
         client_addr.reset(token)
 
 
+def note_call_started(username, role, device_id):
+    nickname = ""
+    if device_id:
+        try:
+            nickname = device_profile(device_id)["nickname"] or ""
+        except Exception:
+            nickname = ""
+    with db_lock:
+        cursor = db.execute(
+            """
+            INSERT INTO calls_log (started, username, role, device_id, nickname)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                int(time.time()),
+                (username or "")[:80],
+                (role or "")[:20],
+                (device_id or "")[:80],
+                nickname[:80],
+            ),
+        )
+        db.commit()
+        return cursor.lastrowid
+
+
+def note_call_ended(log_id):
+    if not log_id:
+        return
+    with db_lock:
+        db.execute(
+            "UPDATE calls_log SET ended = ? WHERE id = ? AND ended IS NULL",
+            (int(time.time()), log_id),
+        )
+        db.commit()
+
+
 def record_audit(username, role, action, device_id="", nickname=None, subject="", detail="", remote=None):
     try:
         if nickname is None and device_id:
@@ -1107,10 +1174,118 @@ async def run_due_tasks():
             await run_task(row["id"], "task", "hub")
 
 
+def health_every(cfg=None):
+    cfg = load_config() if cfg is None else cfg
+    try:
+        every = int(cfg.get("health_every") or 0)
+    except (TypeError, ValueError):
+        return 0
+    if every not in HEALTH_INTERVALS:
+        return 0
+    return every
+
+
+def clean_health_every(value):
+    try:
+        every = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("choose how often the health check runs")
+    if every not in HEALTH_INTERVALS:
+        raise ValueError("choose how often the health check runs")
+    return every
+
+
+def note_health_result(result):
+    cfg = load_config()
+    cfg["health_last_run"] = int(time.time())
+    cfg["health_last_result"] = result[:500]
+    save_config(cfg)
+
+
+def reboot_device_at(ip):
+    try:
+        completed = ssh_python(ip, REBOOT_SCRIPT, 40)
+    except subprocess.TimeoutExpired:
+        return True, ""
+    if "reboot requested" in (completed.stdout or ""):
+        return True, ""
+    detail = ((completed.stderr or completed.stdout or "reboot failed").strip())[:300]
+    return False, detail
+
+
+async def run_health(actor, role):
+    restarted = []
+    skipped = []
+    failed = []
+    current = 0
+    loop = asyncio.get_running_loop()
+    for device_id, info in list(devices.items()):
+        ws = info.get("ws")
+        if ws is None or ws.closed:
+            continue
+        profile = device_profile(device_id)
+        name = profile["nickname"] or device_id
+        if info.get("policy") == PAGE_POLICY:
+            current += 1
+            continue
+        if info.get("call_id"):
+            skipped.append(name)
+            continue
+        ip = profile["last_ip"]
+        if not ip:
+            failed.append(name)
+            continue
+        try:
+            ok, error = await loop.run_in_executor(None, reboot_device_at, ip)
+        except Exception:
+            log.exception("health reboot failed for %s", device_id)
+            ok, error = False, "reboot failed"
+        if ok:
+            restarted.append(name)
+            record_audit(actor, role, "Rebooted camera", device_id=device_id, detail="page policy")
+        else:
+            failed.append(name)
+            log.info("health reboot %s: %s", device_id, error)
+    parts = []
+    if restarted:
+        parts.append("Rebooted %s so they load the current page." % ", ".join(restarted))
+    if skipped:
+        parts.append("Left %s on a call." % ", ".join(skipped))
+    if failed:
+        parts.append("Could not reboot %s." % ", ".join(failed))
+    if not parts:
+        if current:
+            parts.append("Every connected camera is on the current page.")
+        else:
+            parts.append("No cameras are connected.")
+    result = " ".join(parts)
+    note_health_result(result)
+    record_audit(actor, role, "Checked camera pages", detail=result)
+    log.info("health: %s", result)
+    return result
+
+
+async def run_due_health():
+    cfg = load_config()
+    every = health_every(cfg)
+    if every == 0:
+        return
+    now = time.time()
+    last = int(cfg.get("health_last_run") or 0)
+    armed = int(cfg.get("health_armed_at") or 0)
+    if last <= 0:
+        if armed and now < armed + every * 60:
+            return
+    elif now < last + every * 60:
+        return
+    await run_health("task", "hub")
+
+
 async def task_loop():
     while True:
         try:
             await run_due_tasks()
+            await run_due_health()
         except Exception:
             log.exception("task check failed")
         await asyncio.sleep(30)
@@ -1727,6 +1902,7 @@ async def end_call(call_id, reason):
     if info and info.get("call_id") == call_id:
         info["call_id"] = None
     call_ended_at[call["device_id"]] = int(time.time())
+    note_call_ended(call.get("log_id"))
     actor = user_by_id(call["user_id"])
     record_audit(
         call.get("username") or (actor["username"] if actor else ""),
@@ -2536,6 +2712,9 @@ def settings_view(cfg):
         "guest_template_default": DEFAULT_GUEST_TEMPLATE,
         "backlight_mode": hub_backlight()[0],
         "backlight_minutes": hub_backlight()[1],
+        "health_every": health_every(cfg),
+        "health_last_run": int(cfg.get("health_last_run") or 0),
+        "health_last_result": cfg.get("health_last_result") or "",
     }
 
 
@@ -2810,6 +2989,7 @@ async def api_settings_save(request):
     )
     touch_brand = any(key in body for key in ("instance_name", "guest_template", "logo_show"))
     touch_backlight = "backlight_mode" in body or "backlight_minutes" in body
+    touch_health = "health_every" in body
     if touch_backlight:
         try:
             mode_light, minutes_light = clean_backlight(body)
@@ -2817,6 +2997,14 @@ async def api_settings_save(request):
             raise web.HTTPBadRequest(text=str(exc))
         cfg["backlight_mode"] = mode_light
         cfg["backlight_minutes"] = minutes_light
+    if touch_health:
+        try:
+            every = clean_health_every(body.get("health_every"))
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text=str(exc))
+        if every != health_every(cfg):
+            cfg["health_armed_at"] = int(time.time())
+        cfg["health_every"] = every
     if touch_mail:
         try:
             smtp_host = clean_public_host(body.get("smtp_host")) if "smtp_host" in body else (cfg.get("smtp_host") or "")
@@ -2890,7 +3078,9 @@ async def api_settings_save(request):
         except (OSError, subprocess.TimeoutExpired):
             log.exception("tunnel update failed")
             note = "The settings were saved, but the tunnel could not be changed."
-    if touch_backlight and not touch_access and not touch_mail and not touch_brand:
+    if touch_health and not touch_access and not touch_mail and not touch_brand and not touch_backlight:
+        detail = "health " + ("off" if health_every(cfg) == 0 else "every %s minutes" % health_every(cfg))
+    elif touch_backlight and not touch_access and not touch_mail and not touch_brand:
         detail = "backlight %s, %s min" % (cfg.get("backlight_mode") or "stay", cfg.get("backlight_minutes"))
     elif touch_brand and not touch_access and not touch_mail:
         detail = "name %s" % instance_name(cfg)
@@ -3911,17 +4101,23 @@ async def device_loop(ws, peer):
             previous = devices.get(device_id, {})
             if previous.get("ws") and previous.get("ws") is not ws and not previous["ws"].closed:
                 await previous["ws"].close()
+            try:
+                reported_policy = int(data.get("policy"))
+            except (TypeError, ValueError):
+                reported_policy = None
             devices[device_id] = {
                 "ws": ws,
                 "version": data.get("version") or "",
                 "hw": data.get("hw") or "",
+                "policy": reported_policy,
                 "call_id": previous.get("call_id"),
             }
             light = backlight_for(device_id)
             log.info(
-                "device online %s version %s backlight %s off_in %s",
+                "device online %s version %s policy %s backlight %s off_in %s",
                 device_id,
                 data.get("version"),
+                reported_policy,
                 light["mode"],
                 light["off_in"],
             )
@@ -4088,6 +4284,8 @@ async def start_call(ws, user, data):
         "role": user["role"],
         "user_ws": ws,
         "remote": client_addr.get(),
+        "started": int(time.time()),
+        "log_id": note_call_started(user["username"], user["role"], device_id),
     }
     record_audit(user["username"], user["role"], "Started a call", device_id=device_id)
     info["call_id"] = call_id
@@ -4335,6 +4533,128 @@ async def api_audit(request):
     return web.json_response({"entries": [dict(row) for row in rows]})
 
 
+def live_snapshot():
+    now = int(time.time())
+    with db_lock:
+        rows = db.execute(
+            """
+            SELECT u.username, u.role, u.enabled, u.expires_at, s.expires, s.user_id
+            FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.expires >= ?
+            ORDER BY u.username, s.expires
+            """,
+            (now,),
+        ).fetchall()
+    signed_in = []
+    for row in rows:
+        if not account_open(row, now):
+            continue
+        sockets = user_sockets.get(row["user_id"]) or set()
+        page_open = any(getattr(ws, "closed", True) is False for ws in sockets)
+        signed_in.append({
+            "username": row["username"],
+            "role": row["role"],
+            "expires": row["expires"],
+            "page_open": page_open,
+        })
+    active = []
+    for call in list(calls.values()):
+        device_id = call.get("device_id") or ""
+        profile = device_profile(device_id) if device_id else {"nickname": ""}
+        active.append({
+            "username": call.get("username") or "",
+            "role": call.get("role") or "",
+            "device_id": device_id,
+            "nickname": profile.get("nickname") or device_id,
+            "started": int(call.get("started") or 0),
+        })
+    return {"signed_in": signed_in, "calls": active}
+
+
+def clean_stats_limit(bucket, raw):
+    defaults = {"day": 30, "month": 12, "year": 5}
+    caps = {"day": 366, "month": 120, "year": 30}
+    try:
+        limit = int(raw)
+    except (TypeError, ValueError):
+        limit = defaults[bucket]
+    if limit < 1:
+        limit = 1
+    if limit > caps[bucket]:
+        limit = caps[bucket]
+    return limit
+
+
+def stats_keys(bucket, limit):
+    now = hub_now()
+    if bucket == "year":
+        return [str(now.year - offset) for offset in range(limit - 1, -1, -1)]
+    if bucket == "month":
+        cursor = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        found = []
+        for _ in range(limit):
+            found.append(cursor.strftime("%Y-%m"))
+            cursor = (cursor - timedelta(days=1)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        found.reverse()
+        return found
+    start = (now - timedelta(days=limit - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    found = []
+    cursor = start
+    while cursor.date() <= now.date():
+        found.append(cursor.strftime("%Y-%m-%d"))
+        cursor += timedelta(days=1)
+    return found
+
+
+def stats_label(bucket, key):
+    if bucket == "year":
+        return key
+    if bucket == "month":
+        moment = datetime.strptime(key, "%Y-%m")
+        return moment.strftime("%b %Y")
+    moment = datetime.strptime(key, "%Y-%m-%d")
+    return moment.strftime("%b %d").replace(" 0", " ")
+
+
+def call_stats(bucket, limit):
+    if bucket not in ("day", "month", "year"):
+        bucket = "day"
+    limit = clean_stats_limit(bucket, limit)
+    keys = stats_keys(bucket, limit)
+    counts = {key: 0 for key in keys}
+    zone = hub_zone()
+    with db_lock:
+        rows = db.execute("SELECT started FROM calls_log").fetchall()
+    for row in rows:
+        moment = datetime.fromtimestamp(row["started"], zone)
+        if bucket == "year":
+            key = str(moment.year)
+        elif bucket == "month":
+            key = moment.strftime("%Y-%m")
+        else:
+            key = moment.strftime("%Y-%m-%d")
+        if key in counts:
+            counts[key] += 1
+    points = [{"label": stats_label(bucket, key), "count": counts[key]} for key in keys]
+    return {"bucket": bucket, "limit": limit, "total": sum(counts.values()), "points": points}
+
+
+async def api_audit_stats(request):
+    user = request_user(request)
+    if user is None or user["role"] != "admin":
+        raise web.HTTPForbidden()
+    bucket = (request.query.get("bucket") or "day").strip()
+    return web.json_response(call_stats(bucket, request.query.get("limit")))
+
+
+async def api_audit_live(request):
+    user = request_user(request)
+    if user is None or user["role"] != "admin":
+        raise web.HTTPForbidden()
+    return web.json_response(live_snapshot())
+
+
 async def logo_image(_request):
     logo = read_logo()
     if logo is None:
@@ -4461,16 +4781,19 @@ async def screen_image(request):
 DEVICE_DIAG = r"""
 import subprocess
 
-def run(cmd):
+def run(cmd, timeout=8):
     try:
-        out = subprocess.check_output(cmd, stderr=subprocess.STDOUT, timeout=8)
+        out = subprocess.check_output(cmd, stderr=subprocess.STDOUT, timeout=timeout)
         return out.decode("utf-8", "replace")
     except Exception as exc:
         return str(exc)
 
 def show(title, text):
+    text = (text or "").strip()
+    if len(text) > 60000:
+        text = "... earlier output omitted ...\n" + text[-60000:]
     print("## " + title)
-    print((text or "").strip()[:4000])
+    print(text)
     print("")
 
 show("uptime", run(["uptime"]))
@@ -4478,9 +4801,10 @@ show("memory", run(["free", "-m"]))
 show("addresses", run(["ip", "-4", "addr"]))
 show("wireless", run(["cat", "/proc/net/wireless"]))
 show("backlight", run(["sh", "-c", "cd /sys/class/backlight/backlight_lcd && grep -H . brightness actual_brightness max_brightness bl_power"]))
-show("sensor", run(["sh", "-c", "dmesg | grep -E 'ov[0-9]|Registered sensor' | tail -n 12"]))
+show("sensor", run(["sh", "-c", "dmesg | grep -E 'ov[0-9]|Registered sensor' | tail -n 40"]))
 show("services", run(["sh", "-c", "systemctl is-active petchatz.service; systemctl is-active petchatz-ws.service"]))
-show("ws log", run(["journalctl", "-u", "petchatz-ws", "-n", "40", "--no-pager"]))
+show("screen", run(["sh", "-c", "journalctl -u petchatz-ws -n 2000 --no-pager | grep 'screen blank' | tail -n 120"], 20))
+show("ws log", run(["journalctl", "-u", "petchatz-ws", "-n", "200", "--no-pager"], 20))
 """
 
 
@@ -4530,12 +4854,13 @@ def hub_diag_text(device_id):
         "picture: %sx%s at %s fps" % (profile["width"], profile["height"], profile["frame_rate"]),
         "echo cancellation: %s" % ("on" if profile["echo_cancel"] else "off"),
         "noise suppression: %s" % ("on" if profile["noise_suppression"] else "off"),
+        "page: %s" % ("current" if info.get("policy") == PAGE_POLICY else "old"),
     ]
     logs = device_logs.get(device_id) or []
-    lines.append("recent camera messages:")
+    lines.append("camera messages:")
     if not logs:
         lines.append("  none")
-    for row in logs[-30:]:
+    for row in logs:
         lines.append(
             "  %s  %s" % (format_when(datetime.fromtimestamp(row["at"], hub_zone())), row["message"])
         )
@@ -4554,11 +4879,13 @@ async def collect_diag(device_id):
         loop = asyncio.get_running_loop()
         ping = await loop.run_in_executor(None, ping_report, ip)
         try:
-            completed = await loop.run_in_executor(None, lambda: ssh_python(ip, DEVICE_DIAG, 45))
+            completed = await loop.run_in_executor(None, lambda: ssh_python(ip, DEVICE_DIAG, 70))
         except subprocess.TimeoutExpired:
             error = "the camera did not answer in time"
         else:
-            remote = (completed.stdout or "")[:20000]
+            remote = completed.stdout or ""
+            if len(remote) > 200000:
+                remote = "... earlier output omitted ...\n" + remote[-200000:]
             if completed.returncode != 0:
                 error = ((completed.stderr or "") or "the camera command failed").strip()[:500]
     return {
@@ -4616,6 +4943,17 @@ for cmd in ("/sbin/reboot", "/usr/sbin/reboot", "reboot"):
         continue
 print("reboot requested" if started else "reboot missing")
 """
+
+
+async def api_health_run(request):
+    user = request_user(request)
+    if user is None or user["role"] != "admin":
+        raise web.HTTPForbidden()
+    result = await run_health(user["username"], user["role"])
+    view = settings_view(load_config())
+    view["ok"] = True
+    view["notice"] = result
+    return web.json_response(view)
 
 
 async def api_reboot(request):
@@ -4711,8 +5049,11 @@ def make_app():
             web.get("/api/tasks", api_tasks),
             web.post("/api/tasks", api_task_save),
             web.post("/api/tasks/run", api_task_run),
+            web.post("/api/health/run", api_health_run),
             web.post("/api/tunnel/install", api_tunnel_install),
             web.get("/api/audit", api_audit),
+            web.get("/api/audit/live", api_audit_live),
+            web.get("/api/audit/stats", api_audit_stats),
             web.get("/api/hours", api_hours),
             web.post("/api/hours", api_hours_add),
             web.post("/api/hours/remove", api_hours_remove),

@@ -14,12 +14,13 @@ This is a working on-premises hub. Calls work on the LAN, and from outside the h
 - An admin can create a guest sign-in for one camera, print the username and password, and email those instructions when mail is configured. People then shows the username and when access ends. The password stays on the printout and in the email.
 - A daily task can delete guest accounts after their end date. Other accounts are deleted only when an admin does that by hand.
 - Activity can be emailed as it happens, either every entry or errors only.
-- An admin can filter hub actions by username and by camera name or id.
+- An admin can filter hub actions by username and by camera name or id. Activity also shows who is signed in, which calls are up, and a line of call counts by day, month, or year.
 - Accounts can be turned off or given an end time. An open Calls page for that account is closed.
 - An admin can send the watchdog change and the hub address to one camera, or scan the home network and set up the cameras it finds. Picture size is Custom, 480p, or 720p. Custom is the default. A saved 480p or 720p stays selected.
 - Settings has one backlight choice for every camera: always on, on during a call or for a few minutes after an active window starts, or only during a call. The hub counts those minutes from the start of each camera's own open window. A camera that connects after that start gets only the time still left.
-- Diagnostics, for an admin, reads one camera or every camera: call state, backlight time, recent camera messages, ping, uptime, wireless, the panel light, and the service log. It can also reboot a camera.
+- Diagnostics, for an admin, reads one camera or every camera: call state, backlight time, the camera messages the hub still has, ping, uptime, wireless, the panel light, the screen on and off commands, and the service log. A long section keeps its newest lines. It can also reboot a camera.
 - About on Settings shows this hub's version, compares it with the latest GitHub release, and can start that update. An update keeps settings and drops live calls.
+- Camera health, on Settings, can reboot a connected camera whose page is older than the one the hub is serving. The check is off until an admin chooses every 15 minutes, every hour, every 6 hours, or once a day. A camera in a call is left alone.
 - Devices shows HD or non-HD after a camera connects. A non-HD camera stays at 320 by 240. An HD camera's sensor sizes are 720p and 1080p.
 - Camera off covers the pet screen with Call in progress until that camera is turned back on.
 - A non-HD camera has no night-vision control and no infrared light. An HD camera applies its sensor night mode when a call starts. There is no switch and no infrared light, so a dark room stays dark.

@@ -38,7 +38,7 @@ People who can call that camera are told when the next open time starts. The cam
 
 ## Activity
 
-This is the record of sign-ins, calls, treats, scent, and changes. Filter by a username, a camera, or both. Each entry includes the address the person connected from. Passwords are never written here. The newest 10,000 entries are kept.
+Right now, at the top, lists who is signed in and any call that is up. It refreshes while the page is open. Call statistics draws a line for how many calls started. Group by day, month, or year, and set how many of those periods to include. Each call is stored in the database, so the counts stay after the activity list drops older entries. Below that is the record of sign-ins, calls, treats, scent, and changes. Filter by a username, a camera, or both. Each entry includes the address the person connected from. Passwords are never written here. The newest 10,000 entries are kept.
 
 ## Settings
 
@@ -51,5 +51,7 @@ Camera backlight is one choice for every camera. Always on leaves the panel lit.
 How people open the page is either a web address you publish or a Cloudflare Tunnel. The tunnel carries the page only. Calls still need a relay. Leave this hub's relay on for calls inside the house, and add one cloud relay when callers are away. Keys and the tunnel token are stored on the hub. After one is saved, the page shows only its last four characters.
 
 Mail is the server used to email a guest sign-in and, if you turn it on, activity. Activity mail can be off, errors only, or every activity. Those messages do not include passwords. The guest email does include the new password. Send a test checks the server.
+
+Camera health is one schedule for every connected camera: off, every 15 minutes, every hour, every 6 hours, or once a day. A camera whose page is older than the one this hub is serving is rebooted so it loads the current page. A camera in a call is left alone until the next check. The first check waits one full interval after you save. Check now runs it immediately.
 
 Tasks run once a day at the time you choose, in the house time zone. Delete expired guest accounts removes guest sign-ins after their end date. It is off until you turn it on. Run now does it immediately. Other accounts are not removed by that task.

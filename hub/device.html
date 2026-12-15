@@ -512,7 +512,8 @@
           type: "hello",
           device_id: deviceId,
           version: params.get("version") || "",
-          hw: params.get("hw") || ""
+          hw: params.get("hw") || "",
+          policy: 1
         });
       };
       ws.onmessage = onMessage;

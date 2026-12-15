@@ -2,12 +2,12 @@
 
 Use a small Ubuntu machine that stays on. The first hub was Ubuntu 24.04 with Python 3.12 and the `python3-aiohttp` apt package (3.9.x). The service listens on port 443, so it runs as root. coturn listens on UDP 3478.
 
-On that machine, download release 1.2.1 and install it:
+On that machine, download release 1.3 and install it:
 
 ```bash
-wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.2.1.tar.gz
-tar -xzf v1.2.1.tar.gz
-cd petchatzOpenServer-1.2.1
+wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.3.tar.gz
+tar -xzf v1.3.tar.gz
+cd petchatzOpenServer-1.3
 chmod +x deploy/setup.sh deploy/upgrade.sh
 sudo ./deploy/setup.sh 192.168.1.20
 ```
@@ -33,12 +33,12 @@ Open `https://<hub-ip>/` from another computer on the LAN and accept the certifi
 
 ## Update code on a hub that is already installed
 
-`setup.sh` will not overwrite an existing hub. Download release 1.2.1 again and run its upgrade script:
+`setup.sh` will not overwrite an existing hub. Download release 1.3 again and run its upgrade script:
 
 ```bash
-wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.2.1.tar.gz
-tar -xzf v1.2.1.tar.gz
-cd petchatzOpenServer-1.2.1
+wget https://github.com/hiway65n/petchatzOpenServer/archive/refs/tags/v1.3.tar.gz
+tar -xzf v1.3.tar.gz
+cd petchatzOpenServer-1.3
 chmod +x deploy/setup.sh deploy/upgrade.sh
 sudo ./deploy/upgrade.sh
 ```
@@ -67,7 +67,7 @@ sudo systemctl restart petchatz-hub
 | `/opt/petchatz-hub/config.json` | LAN IP, TURN user, TURN password, first admin, optional `timezone`, the page name, guest instruction text, the public name, tunnel, and relay choices from Settings, and the mail server if one is saved |
 | `/opt/petchatz-hub/cert.pem` and `key.pem` | TLS certificate for the hub IP |
 | `/opt/petchatz-hub/turn.conf` | coturn config, including the TURN password |
-| `/opt/petchatz-hub/hub.db` | Accounts, sessions, camera settings, operating windows, treat and scent counts, and the activity log. Mode 600 |
+| `/opt/petchatz-hub/hub.db` | Accounts, sessions, camera settings, operating windows, treat and scent counts, the activity log, and call statistics. Mode 600 |
 | `/opt/petchatz-hub/screen-ready.jpg` and `screen-closed.jpg` | Optional idle pictures from the Devices page. Missing files mean the camera shows text |
 | `/opt/petchatz-hub/logo.img` | Optional logo from Settings. Missing means the page name is text |
 

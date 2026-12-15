@@ -75,7 +75,10 @@ The device is the caller in WebRTC terms: it creates the offer when it receives 
 | `POST /api/mail/test` | Admin. Sends one test message after mail is saved |
 | `POST /api/logo`, `POST /api/logo/remove` | Admin. Save or remove the PNG, JPEG, or GIF used as the heading and in guest mail |
 | `GET /api/tasks`, `POST /api/tasks`, `POST /api/tasks/run` | Admin. Daily tasks. The built-in task deletes expired guest accounts |
+| `POST /api/health/run` | Admin. Reboot connected cameras whose page is older than the one this hub serves. The schedule is saved with Settings |
 | `GET /api/audit` | Admin. Newest hub actions, filtered with `username` and `device` |
+| `GET /api/audit/live` | Admin. Who is signed in, and any call that is up |
+| `GET /api/audit/stats` | Admin. Call counts grouped by `bucket` `day`, `month`, or `year`, limited with `limit`. Rows live in `calls_log` |
 | `GET /api/screen`, `POST /api/screen`, `POST /api/screen/remove` | Admin. Upload or remove the JPEG shown on every camera while it is ready, and the JPEG shown while it is out of service |
 | `GET /screen/ready.jpg`, `GET /screen/closed.jpg` | The idle pictures, when an admin has saved them. The camera page loads these |
 | `GET /signal?role=device` or `role=user` | Web socket |

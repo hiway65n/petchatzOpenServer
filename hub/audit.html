@@ -21,6 +21,38 @@
       <span class="who" id="who"></span>
       <form method="post" action="/logout"><button class="ghost" type="submit">Sign out</button></form>
     </nav>
+    <section class="card" id="now">
+      <h2>Right now</h2>
+      <div class="now-grid">
+        <div>
+          <h3>Signed in</h3>
+          <div id="signed-in"></div>
+        </div>
+        <div>
+          <h3>Calls</h3>
+          <div id="live-calls"></div>
+        </div>
+      </div>
+    </section>
+    <section class="card" id="stats">
+      <h2>Call statistics</h2>
+      <div class="stats-controls">
+        <div>
+          <label for="stats-bucket">Group by</label>
+          <select id="stats-bucket">
+            <option value="day">Day</option>
+            <option value="month">Month</option>
+            <option value="year">Year</option>
+          </select>
+        </div>
+        <div>
+          <label for="stats-limit" id="stats-limit-label">Days</label>
+          <input id="stats-limit" inputmode="numeric" value="30">
+        </div>
+      </div>
+      <div id="stats-chart" class="stats-chart"></div>
+      <p id="stats-total" class="sub"></p>
+    </section>
     <p class="sub">Sign-ins, calls, treats, scent, and changes made from this hub. Each entry includes the address the person connected from. Through a proxy or tunnel, that is the address the proxy reported. The username box matches the person who did it and the account they changed. The camera box matches an id, a name, or the address used for setup. The newest 10,000 entries are kept. Passwords are not written here. <a href="/help#activity">Guide</a></p>
     <form id="filters" class="card">
       <div class="filters">
@@ -43,6 +75,161 @@
   <script src="/common.js"></script>
   <script>
     var oldest = 0;
+
+    function fillNow(body) {
+      var people = document.getElementById("signed-in");
+      var calls = document.getElementById("live-calls");
+      people.textContent = "";
+      calls.textContent = "";
+      var signed = body.signed_in || [];
+      var active = body.calls || [];
+      if (!signed.length) {
+        var none = document.createElement("p");
+        none.className = "sub";
+        none.textContent = "Nobody is signed in.";
+        people.appendChild(none);
+      }
+      signed.forEach(function(person) {
+        var line = document.createElement("p");
+        var text = person.username + " (" + person.role + ")";
+        text += " · signed in until " + new Date(person.expires * 1000).toLocaleString();
+        if (person.page_open) text += " · Calls page open";
+        line.textContent = text;
+        people.appendChild(line);
+      });
+      if (!active.length) {
+        var quiet = document.createElement("p");
+        quiet.className = "sub";
+        quiet.textContent = "No calls right now.";
+        calls.appendChild(quiet);
+      }
+      active.forEach(function(call) {
+        var line = document.createElement("p");
+        var camera = call.nickname || call.device_id || "a camera";
+        var text = personName(call) + " · " + camera;
+        if (call.started) text += " · since " + new Date(call.started * 1000).toLocaleTimeString();
+        line.textContent = text;
+        calls.appendChild(line);
+      });
+    }
+
+    function personName(call) {
+      var text = call.username || "Someone";
+      if (call.role) text += " (" + call.role + ")";
+      return text;
+    }
+
+    var statsDefaults = {day: 30, month: 12, year: 5};
+    var statsCaps = {day: 366, month: 120, year: 30};
+    var statsNames = {day: "Days", month: "Months", year: "Years"};
+
+    function svgEl(name) {
+      return document.createElementNS("http://www.w3.org/2000/svg", name);
+    }
+
+    function paintStats(body) {
+      var chart = document.getElementById("stats-chart");
+      chart.textContent = "";
+      var points = body.points || [];
+      var max = 1;
+      points.forEach(function(point) {
+        if (point.count > max) max = point.count;
+      });
+      var height = 200;
+      var padL = 32;
+      var padR = 12;
+      var padT = 16;
+      var padB = 42;
+      var gap = points.length > 60 ? 16 : 36;
+      var width = Math.max(chart.clientWidth || 320, padL + padR + Math.max(0, points.length - 1) * gap);
+      var labelStep = points.length > 16 ? Math.ceil(points.length / 12) : 1;
+      var innerW = width - padL - padR;
+      var innerH = height - padT - padB;
+      function xAt(index) {
+        if (points.length < 2) return padL + innerW / 2;
+        return padL + index * (innerW / (points.length - 1));
+      }
+      function yAt(count) {
+        return padT + innerH - (count / max) * innerH;
+      }
+      var svg = svgEl("svg");
+      svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+      svg.setAttribute("width", String(width));
+      svg.setAttribute("height", String(height));
+      var axis = svgEl("line");
+      axis.setAttribute("x1", padL);
+      axis.setAttribute("x2", width - padR);
+      axis.setAttribute("y1", padT + innerH);
+      axis.setAttribute("y2", padT + innerH);
+      axis.setAttribute("class", "stats-axis");
+      svg.appendChild(axis);
+      var top = svgEl("text");
+      top.setAttribute("x", 4);
+      top.setAttribute("y", padT + 4);
+      top.setAttribute("class", "stats-tick");
+      top.textContent = String(max);
+      svg.appendChild(top);
+      var coords = [];
+      points.forEach(function(point, index) {
+        var x = xAt(index);
+        var y = yAt(point.count);
+        coords.push(x + "," + y);
+        var dot = svgEl("circle");
+        dot.setAttribute("cx", x);
+        dot.setAttribute("cy", y);
+        dot.setAttribute("r", 3.5);
+        dot.setAttribute("class", "stats-dot");
+        var tip = svgEl("title");
+        tip.textContent = point.label + ": " + point.count;
+        dot.appendChild(tip);
+        svg.appendChild(dot);
+        if (index % labelStep === 0 || index === points.length - 1) {
+          var label = svgEl("text");
+          label.setAttribute("x", x);
+          label.setAttribute("y", height - 8);
+          label.setAttribute("class", "stats-tick");
+          label.setAttribute("text-anchor", "middle");
+          label.textContent = point.label;
+          svg.appendChild(label);
+        }
+      });
+      if (coords.length) {
+        var line = svgEl("polyline");
+        line.setAttribute("points", coords.join(" "));
+        line.setAttribute("class", "stats-line");
+        svg.insertBefore(line, svg.firstChild);
+      }
+      chart.appendChild(svg);
+      var total = body.total || 0;
+      var noun = total === 1 ? "call" : "calls";
+      var span = body.limit || points.length;
+      var unit = body.bucket === "year" ? "years" : (body.bucket === "month" ? "months" : "days");
+      if (span === 1) unit = unit.slice(0, -1);
+      document.getElementById("stats-total").textContent = total + " " + noun + " in the last " + span + " " + unit + ".";
+    }
+
+    function statsBucket() {
+      return document.getElementById("stats-bucket").value || "day";
+    }
+
+    function loadStats() {
+      var bucket = statsBucket();
+      var limit = parseInt(document.getElementById("stats-limit").value, 10);
+      if (!limit || limit < 1) limit = statsDefaults[bucket];
+      if (limit > statsCaps[bucket]) limit = statsCaps[bucket];
+      document.getElementById("stats-limit").value = limit;
+      return fetch("/api/audit/stats?bucket=" + encodeURIComponent(bucket) + "&limit=" + limit).then(function(response) {
+        if (!response.ok) return;
+        return response.json().then(paintStats);
+      }).catch(function() {});
+    }
+
+    function loadNow() {
+      return fetch("/api/audit/live").then(function(response) {
+        if (!response.ok) return;
+        return response.json().then(fillNow);
+      }).catch(function() {});
+    }
 
     function cameraText(entry) {
       if (entry.nickname && entry.device_id) return entry.nickname + " (" + entry.device_id + ")";
@@ -125,8 +312,22 @@
       if (oldest) load(oldest);
     });
 
+    document.getElementById("stats-bucket").onchange = function() {
+      var bucket = statsBucket();
+      document.getElementById("stats-limit-label").textContent = statsNames[bucket];
+      document.getElementById("stats-limit").value = statsDefaults[bucket];
+      loadStats();
+    };
+    document.getElementById("stats-limit").onchange = function() {
+      loadStats();
+    };
+
     requireSession(true).then(function(user) {
-      if (user) load(0);
+      if (!user) return;
+      load(0);
+      loadNow();
+      loadStats();
+      setInterval(loadNow, 15000);
     });
   </script>
 </body>
